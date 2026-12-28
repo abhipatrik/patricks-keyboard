@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -145,6 +147,8 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
             .fillMaxSize()
             .background(bgColor)
             .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(bottom = 36.dp)
     ) {
@@ -491,6 +495,22 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                 value = settings.cornerRadiusDp,
                 onValueChange = { v -> prefs.update { it.copy(cornerRadiusDp = v) } },
                 valueRange = 6.0f..13.5f,
+                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = cardBorder)
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Bottom Lift (Extra)", color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    text = if (settings.bottomOffsetDp < 1f) "Auto" else "+${settings.bottomOffsetDp.roundToInt()} dp",
+                    color = accent,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Slider(
+                value = settings.bottomOffsetDp,
+                onValueChange = { v -> prefs.update { it.copy(bottomOffsetDp = v) } },
+                valueRange = 0f..36f,
                 colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = cardBorder)
             )
         }

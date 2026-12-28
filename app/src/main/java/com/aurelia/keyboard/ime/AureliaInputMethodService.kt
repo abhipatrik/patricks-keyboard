@@ -18,6 +18,9 @@ import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.aurelia.keyboard.data.AureliaPreferences
 import com.aurelia.keyboard.data.AureliaSettings
 import com.aurelia.keyboard.intelligence.EmojiCatalog
@@ -58,6 +61,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private var stripContainer: LinearLayout? = null
     private var emojiHost: FrameLayout? = null
     private var keyboardView: AureliaKeyboardView? = null
+    private var bottomSpacer: View? = null
+    private var detectedBottomInsetPx: Int = 0
     private var currentActionId: Int = EditorInfo.IME_ACTION_NONE
     private var lastCommittedSpaceFromSuggestion = false
 
@@ -126,9 +131,52 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         keyboardView = kb
         root.addView(kb)
 
+        // Adaptive bottom chin spacer that automatically clears Android navigation bar,
+        // gesture pill, dismiss arrow (⌄), and IME switcher icon — plus optional manual lift.
+        val spacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                computeBottomSpacerPx()
+            )
+        }
+        bottomSpacer = spacer
+        root.addView(spacer)
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val tappable = insets.getInsets(WindowInsetsCompat.Type.tappableElement())
+            val mandatory = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+
+            // Horizontal safety for rounded corners / display cutout in landscape
+            val sideLeft = maxOf(nav.left, cutout.left)
+            val sideRight = maxOf(nav.right, cutout.right)
+            v.setPadding(sideLeft, 0, sideRight, 0)
+
+            // Robust adaptive bottom height across Pixel, Samsung, Xiaomi, OnePlus & Oppo
+            detectedBottomInsetPx = maxOf(nav.bottom, tappable.bottom, mandatory.bottom)
+            updateBottomSpacer()
+            insets
+        }
+
         refreshVisuals()
         updateSuggestions()
         return root
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        rootContainer?.let { root ->
+            ViewCompat.requestApplyInsets(root)
+            ViewCompat.getRootWindowInsets(root)?.let { insets ->
+                val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+                val tappable = insets.getInsets(WindowInsetsCompat.Type.tappableElement())
+                val mandatory = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())
+                detectedBottomInsetPx = maxOf(detectedBottomInsetPx, nav.bottom, tappable.bottom, mandatory.bottom)
+            }
+        }
+        updateBottomSpacer()
+        syncNavigationBarStyle()
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -150,7 +198,41 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         keyboardView?.setMode(KeyboardMode.ALPHA)
         applyAutoCapIfNeeded()
         refreshVisuals()
+        rootContainer?.let { ViewCompat.requestApplyInsets(it) }
         updateSuggestions()
+    }
+
+    private fun computeBottomSpacerPx(): Int {
+        val maxAuto = dp(68f)
+        val systemInset = when {
+            detectedBottomInsetPx > 0 -> (detectedBottomInsetPx + dp(6f)).coerceAtMost(maxAuto)
+            else -> {
+                // Safe OEM fallback: check system navigation_bar_height dimen (e.g., Xiaomi/ColorOS/OneUI)
+                val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+                val fallback = if (resId > 0) resources.getDimensionPixelSize(resId) else dp(42f)
+                fallback.coerceIn(dp(24f), dp(56f))
+            }
+        }
+        return systemInset + dp(settings.bottomOffsetDp)
+    }
+
+    private fun updateBottomSpacer() {
+        val spacer = bottomSpacer ?: return
+        val desired = computeBottomSpacerPx()
+        val lp = spacer.layoutParams
+        if (lp.height != desired) {
+            lp.height = desired
+            spacer.layoutParams = lp
+        }
+        spacer.setBackgroundColor(theme.trayBottom)
+    }
+
+    private fun syncNavigationBarStyle() {
+        val win = window?.window ?: return
+        val root = rootContainer ?: return
+        @Suppress("DEPRECATION")
+        win.navigationBarColor = theme.trayBottom
+        WindowInsetsControllerCompat(win, root).isAppearanceLightNavigationBars = theme.isLight
     }
 
     private fun refreshVisuals() {
@@ -160,6 +242,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             visibility = if (settings.showSuggestionStrip) View.VISIBLE else View.GONE
         }
         keyboardView?.applyConfig(theme, settings)
+        updateBottomSpacer()
+        syncNavigationBarStyle()
         renderSuggestionStrip()
         if (emojiOpen) renderEmojiHost()
     }

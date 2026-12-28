@@ -39,6 +39,7 @@ data class AureliaSettings(
     val themeId: String = "system_adaptive",
     val keyHeightScale: Float = 0.96f,
     val cornerRadiusDp: Float = 9.5f,
+    val bottomOffsetDp: Float = 0f, // extra lift above automatic system nav-bar height
     val hapticLevel: HapticLevel = HapticLevel.CRISP,
     val soundProfile: SoundProfile = SoundProfile.SILK,
     val showNumberRow: Boolean = false,
@@ -79,6 +80,7 @@ class AureliaPreferences(context: Context) {
             .putString(KEY_THEME_ID, next.themeId)
             .putFloat(KEY_HEIGHT_SCALE, next.keyHeightScale.coerceIn(0.80f, 1.12f))
             .putFloat(KEY_CORNER_RADIUS, next.cornerRadiusDp.coerceIn(6.0f, 13.5f))
+            .putFloat(KEY_BOTTOM_OFFSET, next.bottomOffsetDp.coerceIn(0f, 36f))
             .putString(KEY_HAPTIC, next.hapticLevel.id)
             .putString(KEY_SOUND, next.soundProfile.id)
             .putBoolean(KEY_NUMBER_ROW, next.showNumberRow)
@@ -142,6 +144,7 @@ class AureliaPreferences(context: Context) {
             themeId = prefs.getString(KEY_THEME_ID, "system_adaptive") ?: "system_adaptive",
             keyHeightScale = prefs.getFloat(KEY_HEIGHT_SCALE, 0.96f).coerceIn(0.80f, 1.12f),
             cornerRadiusDp = prefs.getFloat(KEY_CORNER_RADIUS, 9.5f).coerceIn(6.0f, 13.5f),
+            bottomOffsetDp = prefs.getFloat(KEY_BOTTOM_OFFSET, 0f).coerceIn(0f, 36f),
             hapticLevel = HapticLevel.fromId(prefs.getString(KEY_HAPTIC, HapticLevel.CRISP.id)),
             soundProfile = SoundProfile.fromId(prefs.getString(KEY_SOUND, SoundProfile.SILK.id)),
             showNumberRow = prefs.getBoolean(KEY_NUMBER_ROW, false),
@@ -164,6 +167,7 @@ class AureliaPreferences(context: Context) {
         private const val KEY_THEME_ID = "theme_id"
         private const val KEY_HEIGHT_SCALE = "height_scale"
         private const val KEY_CORNER_RADIUS = "corner_radius"
+        private const val KEY_BOTTOM_OFFSET = "bottom_offset_dp"
         private const val KEY_HAPTIC = "haptic_level"
         private const val KEY_SOUND = "sound_profile"
         private const val KEY_NUMBER_ROW = "show_number_row"

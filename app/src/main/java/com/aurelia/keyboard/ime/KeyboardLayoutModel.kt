@@ -44,10 +44,10 @@ object KeyboardLayouts {
         includeNumberRow: Boolean,
         shiftState: ShiftState,
         returnLabel: String = "return",
-        showCommaKey: Boolean = true,
+        showCommaKey: Boolean = false,
         showEmojiKey: Boolean = true,
-        showPeriodKey: Boolean = true,
-        revealHiddenOnShift: Boolean = true
+        showPeriodKey: Boolean = false,
+        revealHiddenOnShift: Boolean = false
     ): List<List<KeyModel>> {
         val rows = mutableListOf<List<KeyModel>>()
         val shiftActive = shiftState != ShiftState.OFF
@@ -124,7 +124,7 @@ object KeyboardLayouts {
                     }
                 )
                 val row3 = mutableListOf<KeyModel>()
-                row3.add(KeyModel(id = "mode_sym", label = "?123", kind = KeyKind.MODE_SWITCH, weight = 1.48f, isModifier = true))
+                row3.add(KeyModel(id = "mode_sym", label = "123", kind = KeyKind.MODE_SWITCH, weight = 1.48f, isModifier = true))
                 listOf(".", ",", "?", "!", "'").forEach { ch ->
                     row3.add(KeyModel(id = "ext3_$ch", label = ch, output = ch, kind = KeyKind.SYMBOL, weight = 1.40f))
                 }
@@ -133,15 +133,16 @@ object KeyboardLayouts {
             }
         }
 
-        // Dynamic bottom row: always sums to exact 10.0f for seamless edge-to-edge alignment
+        // Bottom row arranged to match reference image: [123] [emoji] [space] [return]
+        // Always sums to exact 10.0f for seamless edge-to-edge alignment
         val modeId = if (mode == KeyboardMode.ALPHA) "mode_sym" else "mode_alpha"
-        val modeLabel = if (mode == KeyboardMode.ALPHA) "?123" else "ABC"
-        val leftWeight = 1.38f
-        val rightWeight = 1.68f
-        val commaW = if (commaVisible) 0.88f else 0f
-        val emojiW = if (emojiVisible) 1.02f else 0f
-        val periodW = if (periodVisible) 0.88f else 0f
-        val spaceW = (10.0f - leftWeight - rightWeight - commaW - emojiW - periodW).coerceAtLeast(3.2f)
+        val modeLabel = if (mode == KeyboardMode.ALPHA) "123" else "ABC"
+        val leftWeight = 1.28f
+        val rightWeight = 2.55f
+        val commaW = if (commaVisible) 0.85f else 0f
+        val emojiW = if (emojiVisible) 1.28f else 0f
+        val periodW = if (periodVisible) 0.85f else 0f
+        val spaceW = (10.0f - leftWeight - rightWeight - commaW - emojiW - periodW).coerceAtLeast(3.19f)
 
         val bottom = mutableListOf<KeyModel>()
         bottom.add(KeyModel(id = modeId, label = modeLabel, kind = KeyKind.MODE_SWITCH, weight = leftWeight, isModifier = true))
@@ -151,7 +152,7 @@ object KeyboardLayouts {
         if (emojiVisible) {
             bottom.add(KeyModel(id = "emoji", label = "emoji", kind = KeyKind.EMOJI, weight = emojiW, isModifier = true))
         }
-        bottom.add(KeyModel(id = "space", label = "English", output = " ", kind = KeyKind.SPACE, weight = spaceW))
+        bottom.add(KeyModel(id = "space", label = "space", output = " ", kind = KeyKind.SPACE, weight = spaceW))
         if (periodVisible) {
             bottom.add(KeyModel(id = "dot", label = ".", output = ".", kind = KeyKind.SYMBOL, weight = periodW, isModifier = true))
         }

@@ -26,11 +26,11 @@ data class AureliaSettings(
     val keySoundEnabled: Boolean = true, // Single authentic iPhone Tock sound
     val showNumberRow: Boolean = false,
     val showSuggestionStrip: Boolean = true,
-    // Independent bottom-row symbol key controls
-    val showCommaKey: Boolean = true,
+    // Independent bottom-row symbol key controls (matches reference: 123 · emoji · space · return)
+    val showCommaKey: Boolean = false,
     val showEmojiKey: Boolean = true,
-    val showPeriodKey: Boolean = true,
-    val revealHiddenOnShift: Boolean = true,
+    val showPeriodKey: Boolean = false,
+    val revealHiddenOnShift: Boolean = false,
     val showKeyPopup: Boolean = true,
     val enableGlideTyping: Boolean = true,
     val enableSpaceTrackpad: Boolean = true,
@@ -44,6 +44,18 @@ class AureliaPreferences(context: Context) {
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    init {
+        if (!prefs.getBoolean(KEY_LAYOUT_109_APPLIED, false)) {
+            prefs.edit()
+                .putBoolean(KEY_SHOW_COMMA, false)
+                .putBoolean(KEY_SHOW_EMOJI, true)
+                .putBoolean(KEY_SHOW_PERIOD, false)
+                .putBoolean(KEY_REVEAL_ON_SHIFT, false)
+                .putBoolean(KEY_LAYOUT_109_APPLIED, true)
+                .apply()
+        }
+    }
 
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<AureliaSettings> = _settings.asStateFlow()
@@ -119,10 +131,10 @@ class AureliaPreferences(context: Context) {
             keySoundEnabled = prefs.getBoolean(KEY_SOUND_ENABLED, true),
             showNumberRow = prefs.getBoolean(KEY_NUMBER_ROW, false),
             showSuggestionStrip = prefs.getBoolean(KEY_SHOW_STRIP, true),
-            showCommaKey = prefs.getBoolean(KEY_SHOW_COMMA, true),
+            showCommaKey = prefs.getBoolean(KEY_SHOW_COMMA, false),
             showEmojiKey = prefs.getBoolean(KEY_SHOW_EMOJI, true),
-            showPeriodKey = prefs.getBoolean(KEY_SHOW_PERIOD, true),
-            revealHiddenOnShift = prefs.getBoolean(KEY_REVEAL_ON_SHIFT, true),
+            showPeriodKey = prefs.getBoolean(KEY_SHOW_PERIOD, false),
+            revealHiddenOnShift = prefs.getBoolean(KEY_REVEAL_ON_SHIFT, false),
             showKeyPopup = prefs.getBoolean(KEY_POPUP, true),
             enableGlideTyping = prefs.getBoolean(KEY_GLIDE, true),
             enableSpaceTrackpad = prefs.getBoolean(KEY_TRACKPAD, true),
@@ -147,6 +159,7 @@ class AureliaPreferences(context: Context) {
         private const val KEY_SHOW_EMOJI = "show_emoji_key"
         private const val KEY_SHOW_PERIOD = "show_period_key"
         private const val KEY_REVEAL_ON_SHIFT = "reveal_hidden_on_shift"
+        private const val KEY_LAYOUT_109_APPLIED = "layout_109_applied"
         private const val KEY_POPUP = "show_key_popup"
         private const val KEY_GLIDE = "enable_glide"
         private const val KEY_TRACKPAD = "enable_trackpad"

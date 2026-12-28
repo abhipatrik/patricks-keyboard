@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "1.0.8",
+  "versionCode": 10,
+  "versionName": "1.0.9",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Even slimmer keyboard height (~29–34dp shorter by default)\n• Key Height slider expanded down to 65% (65%–115%) with auto font-size clamp\n• Slightly tighter suggestion strip (34dp) and bottom spacer cushion (2dp)"
+  "changelog": "• Arranged bottom row keys to match reference: [123] [emoji] [space] [return]\n• One-time layout migration applies clean layout immediately (toggles still customizable)\n• Zero other changes — theme, height, sounds, haptics & popups untouched"
 }

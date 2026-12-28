@@ -369,7 +369,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
             key.drawRect.right - inset,
             key.drawRect.bottom - inset * 0.55f
         )
-        val radius = min(max(baseRadius, dp(7.5f)), r.height() * 0.28f)
+        val radius = baseRadius.coerceIn(0f, min(r.width(), r.height()) * 0.5f)
         val isReturn = key.kind == KeyKind.RETURN
         val isShiftActive = key.kind == KeyKind.SHIFT && shiftState != ShiftState.OFF
 

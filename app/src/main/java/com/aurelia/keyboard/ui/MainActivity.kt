@@ -502,7 +502,7 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
             Slider(
                 value = settings.cornerRadiusDp,
                 onValueChange = { v -> prefs.update { it.copy(cornerRadiusDp = v) } },
-                valueRange = 6.0f..13.5f,
+                valueRange = 0.0f..22.0f,
                 colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = cardBorder)
             )
             Spacer(Modifier.height(6.dp))

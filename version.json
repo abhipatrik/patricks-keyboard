@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "1.0.12",
+  "versionCode": 14,
+  "versionName": "1.0.13",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Bundled 27,093-word real English (20K) + Hinglish (8.3K) offline dictionary & 331 bigrams\n• Upgraded Glide Typing to SHARK2-style Location + Shape + proportional Waypoint decoder\n• Added historical touch sampling, contextual bigram boost & tap-to-replace alternate glide word"
+  "changelog": "• Fixed Corner Softness slider clamp in keyboard renderer\n• Expanded Corner Softness range from 6–13.5dp to 0–22dp (sharp square keys to full rounded pills)\n• Works smoothly in both Live Preview and active keyboard"
 }

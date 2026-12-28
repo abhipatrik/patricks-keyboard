@@ -1,0 +1,6 @@
+{
+  "versionCode": 4,
+  "versionName": "1.0.3",
+  "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
+  "changelog": "• Authentic iOS 10 keyboard sounds (standard, space, delete, return)\n• Inbuilt OTA update engine with live download progress & one-tap install"
+}

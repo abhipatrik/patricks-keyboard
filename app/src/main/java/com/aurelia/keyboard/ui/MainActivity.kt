@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -50,10 +51,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.aurelia.keyboard.BuildConfig
 import com.aurelia.keyboard.data.AureliaPreferences
 import com.aurelia.keyboard.data.HapticLevel
 import com.aurelia.keyboard.ime.AureliaKeyboardView
@@ -77,6 +81,9 @@ import com.aurelia.keyboard.ime.TactileFeedbackEngine
 import com.aurelia.keyboard.theme.AureliaThemeSpec
 import com.aurelia.keyboard.theme.AureliaThemes
 import com.aurelia.keyboard.theme.ThemeCategory
+import com.aurelia.keyboard.update.AppUpdateManager
+import com.aurelia.keyboard.update.UpdateState
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
@@ -109,6 +116,7 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
     val context = LocalContext.current
     val hostView = LocalView.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
     val settings by prefs.settings.collectAsState()
     val activeTheme = remember(settings.themeId, context.resources.configuration.uiMode) {
         AureliaThemes.resolve(settings.themeId, context)
@@ -119,12 +127,23 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
     var selected by remember { mutableStateOf(isKeyboardSelected(context)) }
     var sandboxText by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(activeTheme.category) }
+    var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+
+    LaunchedEffect(Unit) {
+        updateState = UpdateState.Checking
+        updateState = AppUpdateManager.checkForUpdate()
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 enabled = isKeyboardEnabled(context)
                 selected = isKeyboardSelected(context)
+                val st = updateState
+                if (st is UpdateState.NeedsInstallPermission && AppUpdateManager.canInstallPackages(context)) {
+                    updateState = UpdateState.ReadyToInstall(st.info, st.apkFile)
+                    AppUpdateManager.launchInstaller(context, st.apkFile)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -400,8 +419,8 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                 .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
         ) {
             ToggleRow(
-                title = "iPhone Key Sound",
-                subtitle = "Authentic crisp iOS tock (zero-latency SoundPool)",
+                title = "iOS 10 Key Sound",
+                subtitle = "Real iPhone sounds (standard, space, delete, return)",
                 checked = settings.keySoundEnabled,
                 primaryColor = primaryText,
                 mutedColor = mutedText,
@@ -577,6 +596,160 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
             RowDivider(cardBorder)
             ToggleRow("Double-Space Period", "Insert period on double-tap space", settings.doubleSpacePeriod, primaryText, mutedText, accent) {
                 prefs.update { s -> s.copy(doubleSpacePeriod = it) }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        // Inbuilt Over-The-Air App Update Engine Card
+        SectionLabel("APP UPDATES", mutedText)
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(cardColor)
+                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = "Patrick's Keyboard v${BuildConfig.VERSION_NAME}",
+                        color = primaryText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = when (val st = updateState) {
+                            UpdateState.Idle -> "Tap Check to look for new releases"
+                            UpdateState.Checking -> "Checking for updates…"
+                            UpdateState.UpToDate -> "You're on the latest version"
+                            is UpdateState.Available -> "Update v${st.info.versionName} available"
+                            is UpdateState.Downloading -> if (st.progress >= 0) {
+                                val dlMb = String.format("%.2f", st.downloadedBytes / (1024f * 1024f))
+                                val totMb = String.format("%.2f", st.totalBytes / (1024f * 1024f))
+                                "Downloading v${st.info.versionName} · ${st.progress}% ($dlMb / $totMb MB)"
+                            } else "Downloading v${st.info.versionName}…"
+                            is UpdateState.ReadyToInstall -> "v${st.info.versionName} downloaded — ready to install"
+                            is UpdateState.NeedsInstallPermission -> "Allow unknown apps permission to install v${st.info.versionName}"
+                            is UpdateState.Error -> st.message
+                        },
+                        color = when (updateState) {
+                            is UpdateState.Available, is UpdateState.ReadyToInstall -> accent
+                            is UpdateState.Error -> Color(0xFFEF4444)
+                            else -> mutedText
+                        },
+                        fontSize = 12.sp
+                    )
+                }
+
+                when (val st = updateState) {
+                    UpdateState.Idle, UpdateState.UpToDate, is UpdateState.Error -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(accent.copy(alpha = 0.14f))
+                                .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .clickable {
+                                    coroutineScope.launch {
+                                        updateState = UpdateState.Checking
+                                        updateState = AppUpdateManager.checkForUpdate()
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text("Check", color = accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    is UpdateState.Available -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(accent)
+                                .clickable {
+                                    coroutineScope.launch {
+                                        updateState = UpdateState.Downloading(st.info, 0, 0L, -1L)
+                                        val res = AppUpdateManager.downloadUpdate(context, st.info) { dl, tot, pct ->
+                                            updateState = UpdateState.Downloading(st.info, pct, dl, tot)
+                                        }
+                                        res.fold(
+                                            onSuccess = { file ->
+                                                if (AppUpdateManager.canInstallPackages(context)) {
+                                                    updateState = UpdateState.ReadyToInstall(st.info, file)
+                                                    AppUpdateManager.launchInstaller(context, file)
+                                                } else {
+                                                    updateState = UpdateState.NeedsInstallPermission(st.info, file)
+                                                    AppUpdateManager.openInstallPermissionSettings(context)
+                                                }
+                                            },
+                                            onFailure = { err ->
+                                                updateState = UpdateState.Error(err.localizedMessage ?: "Download failed")
+                                            }
+                                        )
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text("Update", color = activeTheme.accentText.toComposeColor(), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    is UpdateState.ReadyToInstall -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(accent)
+                                .clickable { AppUpdateManager.launchInstaller(context, st.apkFile) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text("Install", color = activeTheme.accentText.toComposeColor(), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    is UpdateState.NeedsInstallPermission -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(accent)
+                                .clickable { AppUpdateManager.openInstallPermissionSettings(context) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text("Allow", color = activeTheme.accentText.toComposeColor(), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+
+            val current = updateState
+            if (current is UpdateState.Available && current.info.changelog.isNotBlank()) {
+                Text(
+                    text = current.info.changelog,
+                    color = mutedText,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp
+                )
+            }
+            if (current is UpdateState.Downloading) {
+                if (current.progress >= 0) {
+                    LinearProgressIndicator(
+                        progress = { current.progress / 100f },
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)),
+                        color = accent,
+                        trackColor = cardBorder
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)),
+                        color = accent,
+                        trackColor = cardBorder
+                    )
+                }
             }
         }
     }

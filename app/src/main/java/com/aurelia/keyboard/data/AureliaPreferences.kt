@@ -121,6 +121,48 @@ class AureliaPreferences(context: Context) {
         prefs.edit().putStringSet(KEY_PERSONAL_WORDS, trimmed).apply()
     }
 
+    fun getUserBigramPredictions(previousWord: String): List<String> {
+        val prev = previousWord.lowercase().trim()
+        if (prev.length < 2) return emptyList()
+        val raw = prefs.getStringSet(KEY_USER_BIGRAMS, emptySet()) ?: emptySet()
+        val prefix = "$prev>"
+        val hits = ArrayList<Pair<String, Int>>(6)
+        for (entry in raw) {
+            if (!entry.startsWith(prefix)) continue
+            val rest = entry.substring(prefix.length)
+            val colon = rest.indexOf(':')
+            if (colon <= 0) continue
+            val word = rest.substring(0, colon)
+            val count = rest.substring(colon + 1).toIntOrNull() ?: 1
+            hits.add(word to count)
+        }
+        return hits.sortedByDescending { it.second }.map { it.first }.take(4)
+    }
+
+    fun recordUserBigram(previousWord: String, nextWord: String) {
+        val p = previousWord.lowercase().trim().trimEnd('.', ',', '!', '?', ';', ':')
+        val n = nextWord.lowercase().trim().trimEnd('.', ',', '!', '?', ';', ':')
+        if (p.length < 2 || n.length < 2) return
+        if (!p.all { it.isLetter() || it == '\'' } || !n.all { it.isLetter() || it == '\'' }) return
+
+        val raw = prefs.getStringSet(KEY_USER_BIGRAMS, emptySet()) ?: emptySet()
+        val map = HashMap<String, Int>(raw.size + 4)
+        for (entry in raw) {
+            val colon = entry.lastIndexOf(':')
+            if (colon > 0) {
+                map[entry.substring(0, colon)] = entry.substring(colon + 1).toIntOrNull() ?: 1
+            }
+        }
+        val key = "$p>$n"
+        map[key] = (map[key] ?: 0) + 1
+        val trimmed = map.entries
+            .sortedByDescending { it.value }
+            .take(400)
+            .map { "${it.key}:${it.value}" }
+            .toSet()
+        prefs.edit().putStringSet(KEY_USER_BIGRAMS, trimmed).apply()
+    }
+
     private fun loadSettings(): AureliaSettings {
         return AureliaSettings(
             themeId = prefs.getString(KEY_THEME_ID, "system_adaptive") ?: "system_adaptive",
@@ -168,6 +210,7 @@ class AureliaPreferences(context: Context) {
         private const val KEY_AUTOCORRECT = "auto_correct_space"
         private const val KEY_PREDICTIONS = "smart_predictions"
         private const val KEY_PERSONAL_WORDS = "personal_words"
+        private const val KEY_USER_BIGRAMS = "user_bigrams"
 
         @Volatile
         private var instance: AureliaPreferences? = null

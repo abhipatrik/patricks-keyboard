@@ -427,13 +427,23 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
         val currentToken = extractCurrentWord(before)
 
-        if (glideWord != null && currentToken.isEmpty() && before.endsWith(glideWord)) {
-            ic.deleteSurroundingText(glideWord.length, 0)
-        } else if (currentToken.isNotEmpty()) {
-            ic.deleteSurroundingText(currentToken.length, 0)
+        val baseBefore = when {
+            glideWord != null && currentToken.isEmpty() && before.endsWith(glideWord) -> {
+                ic.deleteSurroundingText(glideWord.length, 0)
+                before.dropLast(glideWord.length)
+            }
+            currentToken.isNotEmpty() -> {
+                ic.deleteSurroundingText(currentToken.length, 0)
+                before.dropLast(currentToken.length)
+            }
+            else -> before
         }
+        val prevWord = baseBefore.trimEnd().split(Regex("\\s+")).lastOrNull { it.isNotEmpty() } ?: ""
         ic.commitText("$word ", 1)
-        prefs.recordPersonalWord(word)
+        if (!word.contains(' ')) {
+            prefs.recordPersonalWord(word)
+            if (prevWord.isNotEmpty()) prefs.recordUserBigram(prevWord, word)
+        }
         lastCommittedSpaceFromSuggestion = true
         lastAutoOriginal = null
         lastAutoCorrected = null
@@ -453,14 +463,16 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         lastCommittedSpaceFromSuggestion = false
 
         if (text == " ") {
-            val before = ic.getTextBeforeCursor(48, 0)?.toString() ?: ""
+            val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
             val finished = extractCurrentWord(before)
+            val prevWord = before.dropLast(finished.length).trimEnd().split(Regex("\\s+")).lastOrNull { it.isNotEmpty() } ?: ""
             if (settings.autoCorrectOnSpace && finished.isNotEmpty()) {
-                val fixed = predictor.autoCorrectionFor(finished, prefs.getPersonalWords())
+                val fixed = predictor.autoCorrectionFor(finished, prefs.getPersonalWords(), prevWord)
                 if (fixed != null && fixed != finished) {
                     ic.deleteSurroundingText(finished.length, 0)
                     ic.commitText("$fixed ", 1)
                     prefs.recordPersonalWord(fixed)
+                    if (prevWord.isNotEmpty()) prefs.recordUserBigram(prevWord, fixed)
                     lastAutoOriginal = finished
                     lastAutoCorrected = "$fixed "
                     applyAutoCapIfNeeded()
@@ -468,7 +480,10 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                     return
                 }
             }
-            if (finished.length >= 2) prefs.recordPersonalWord(finished)
+            if (finished.length >= 2) {
+                prefs.recordPersonalWord(finished)
+                if (prevWord.isNotEmpty()) prefs.recordUserBigram(prevWord, finished)
+            }
         }
 
         lastAutoOriginal = null
@@ -601,6 +616,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         val inserted = (if (needLeadingSpace) " " else "") + formatted + " "
         ic.commitText(inserted, 1)
         prefs.recordPersonalWord(best)
+        if (prevWord.isNotEmpty()) prefs.recordUserBigram(prevWord, best)
         lastCommittedSpaceFromSuggestion = true
         lastGlideCommitted = "$formatted "
         lastAutoOriginal = null
@@ -657,7 +673,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             currentWord = currentWord,
             previousWord = previousWord,
             twoWordsBack = twoWordsBack,
-            personal = prefs.getPersonalWords()
+            personal = prefs.getPersonalWords(),
+            userBigramNext = prefs.getUserBigramPredictions(previousWord)
         )
         renderSuggestionStrip()
     }

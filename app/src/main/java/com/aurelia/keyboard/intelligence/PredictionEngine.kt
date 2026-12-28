@@ -9,14 +9,13 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * High-accuracy Google Keyboard (Gboard) style offline predictive engine:
- * - Tier 1 (instant startup): 45,000 highest-frequency English + Hinglish words (assets/dict_en_hi.txt)
- * - Tier 2 (background-loaded, ~8.7MB compact RAM): FULL 560,005-word English + Hinglish lexicon (assets/dict_full.pak)
- * - Loads 330+ English + real human-annotated Hinglish bigrams from assets/bigrams.txt
- * - O(1)-bucketed 1-char / 2-char prefix index + O(log N) binary-search extended completion/spellcheck
- * - 26x26 (firstLetter, lastLetter) bucketed glide index for instant SHARK2 swipe decoding
- * - First-letter neighbor-bucketed spatial QWERTY edit distance typo correction
- * - Exact 3-slot Gboard strip ordering: [left/verbatim, CENTER PRIMARY, right alternate]
+ * Multi-Layer Gboard-Style Offline Prediction & Typo-Recovery Engine:
+ * - Layer 1: Adaptive User Habit Memory (personal words + on-device learned user bigrams)
+ * - Layer 2: Massive Context N-gram Engine (trigrams.txt + 8,500-key / 30,053-transition Google & Hinglish bigrams)
+ * - Layer 3: Multi-Error Typo Recovery (QuickFixes, repeat-char collapse, missing-space split,
+ *            phonetic English/Hinglish normalization, consonant skeleton index, 2-error spatial Damerau-Levenshtein)
+ * - Layer 4: Two-Tier Dictionary (48K instant core + 935,717-word packed binary dict_full.pak in ~14MB compact RAM)
+ * - Layer 5: Unified Score Fusion -> exact 3-slot Gboard strip [left/verbatim, CENTER PRIMARY, right alternate]
  */
 class PredictionEngine(context: Context? = null) {
 
@@ -31,16 +30,22 @@ class PredictionEngine(context: Context? = null) {
     private val fuzzyBuckets: Array<Array<ArrayList<WordEntry>>> =
         Array(26) { Array(18) { ArrayList() } }
 
+    // Layer 3 indexes: Phonetic (Hinglish/English sound-alike) & Consonant Skeleton (vowel-drop typos)
+    private val phoneticIndex: HashMap<String, ArrayList<WordEntry>> = HashMap(16000)
+    private val skeletonIndex: HashMap<String, ArrayList<WordEntry>> = HashMap(14000)
+
     @Volatile
     private var extDict: ExtendedDictionary? = null
 
     private val bigrams: Map<String, List<String>>
+    private val trigrams: Map<String, List<String>>
 
     init {
         val loaded = if (context != null) loadDictionaryFromAssets(context) else emptyList()
         coreWords = if (loaded.isNotEmpty()) loaded else fallbackLexicon()
 
         val rankMap = HashMap<String, Int>(coreWords.size * 2)
+        var indexedPhonetic = 0
         for (entry in coreWords) {
             val w = entry.word
             rankMap[w] = entry.score
@@ -49,8 +54,7 @@ class PredictionEngine(context: Context? = null) {
 
             byPrefix1[c0].add(entry)
             if (w.length >= 2) {
-                val c1 = w[1]
-                val key2 = (c0 shl 8) or c1.code
+                val key2 = (c0 shl 8) or w[1].code
                 byPrefix2.getOrPut(key2) { ArrayList() }.add(entry)
             }
             if (w.length in 2..17 && w.all { it in 'a'..'z' }) {
@@ -59,6 +63,23 @@ class PredictionEngine(context: Context? = null) {
                     glideBuckets[c0][last].add(entry)
                 }
                 fuzzyBuckets[c0][w.length].add(entry)
+
+                // Index top 18,000 everyday words for phonetic & consonant-skeleton typo recovery
+                if (indexedPhonetic < 18000 && w.length >= 3) {
+                    val pk = phoneticKey(w)
+                    if (pk.length >= 2) {
+                        val list = phoneticIndex.getOrPut(pk) { ArrayList(3) }
+                        if (list.size < 4) list.add(entry)
+                    }
+                    if (indexedPhonetic < 15000 && w.length >= 4) {
+                        val sk = consonantSkeleton(w)
+                        if (sk.length >= 3) {
+                            val list = skeletonIndex.getOrPut(sk) { ArrayList(3) }
+                            if (list.size < 4) list.add(entry)
+                        }
+                    }
+                    indexedPhonetic++
+                }
             }
         }
         wordRank = rankMap
@@ -66,7 +87,17 @@ class PredictionEngine(context: Context? = null) {
         val loadedBigrams = if (context != null) loadBigramsFromAssets(context) else emptyMap()
         bigrams = if (loadedBigrams.isNotEmpty()) loadedBigrams else fallbackBigrams()
 
-        // Load full 560,005-word compact binary dictionary off the main thread (~40ms, zero ANR!)
+        val mergedTrigrams = HashMap<String, List<String>>(420)
+        mergedTrigrams.putAll(baseTrigramsMap())
+        if (context != null) {
+            loadTrigramsFromAssets(context).forEach { (k, vs) ->
+                val existing = mergedTrigrams[k]
+                mergedTrigrams[k] = if (existing == null) vs else (existing + vs).distinct().take(4)
+            }
+        }
+        trigrams = mergedTrigrams
+
+        // Load full 935,717-word compact binary dictionary off the main thread (zero ANR!)
         if (context != null) {
             val appCtx = context.applicationContext
             Thread({
@@ -81,7 +112,7 @@ class PredictionEngine(context: Context? = null) {
 
     private fun loadDictionaryFromAssets(context: Context): List<WordEntry> {
         return try {
-            val list = ArrayList<WordEntry>(46000)
+            val list = ArrayList<WordEntry>(49000)
             context.assets.open("dict_en_hi.txt").bufferedReader(Charsets.UTF_8).useLines { lines ->
                 for (line in lines) {
                     val tab = line.indexOf('\t')
@@ -101,7 +132,7 @@ class PredictionEngine(context: Context? = null) {
 
     private fun loadBigramsFromAssets(context: Context): Map<String, List<String>> {
         return try {
-            val map = HashMap<String, List<String>>(400)
+            val map = HashMap<String, List<String>>(9000)
             context.assets.open("bigrams.txt").bufferedReader(Charsets.UTF_8).useLines { lines ->
                 for (line in lines) {
                     val tab = line.indexOf('\t')
@@ -119,21 +150,42 @@ class PredictionEngine(context: Context? = null) {
         }
     }
 
+    private fun loadTrigramsFromAssets(context: Context): Map<String, List<String>> {
+        return try {
+            val map = HashMap<String, List<String>>(400)
+            context.assets.open("trigrams.txt").bufferedReader(Charsets.UTF_8).useLines { lines ->
+                for (line in lines) {
+                    val tab = line.indexOf('\t')
+                    if (tab <= 0) continue
+                    val key = line.substring(0, tab).trim().lowercase()
+                    val vals = line.substring(tab + 1).split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                    if (key.isNotEmpty() && vals.isNotEmpty()) {
+                        map[key] = vals
+                    }
+                }
+            }
+            map
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+    }
+
     private val quickFixes: Map<String, String> = mapOf(
-        "teh" to "the", "hte" to "the", "adn" to "and", "nad" to "and",
+        "teh" to "the", "hte" to "the", "tge" to "the", "adn" to "and", "nad" to "and",
         "taht" to "that", "thta" to "that", "wiht" to "with", "wtih" to "with",
-        "yuo" to "you", "oyu" to "you", "u" to "you", "ur" to "your", "yoru" to "your",
+        "yuo" to "you", "oyu" to "you", "yoi" to "you", "u" to "you", "ur" to "your", "yoru" to "your",
         "r" to "are", "i" to "I", "im" to "I'm", "ive" to "I've", "ill" to "I'll", "id" to "I'd",
-        "dont" to "don't", "cant" to "can't", "wont" to "won't", "didnt" to "didn't",
+        "iam" to "I am", "dont" to "don't", "cant" to "can't", "wont" to "won't", "didnt" to "didn't",
         "doesnt" to "doesn't", "isnt" to "isn't", "arent" to "aren't", "wasnt" to "wasn't",
         "werent" to "weren't", "wouldnt" to "wouldn't", "shouldnt" to "shouldn't",
         "couldnt" to "couldn't", "havent" to "haven't", "hasnt" to "hasn't",
         "thats" to "that's", "whats" to "what's", "wheres" to "where's", "whens" to "when's",
         "heres" to "here's", "theres" to "there's", "youre" to "you're", "youll" to "you'll",
         "youve" to "you've", "theyre" to "they're", "lets" to "let's",
-        "helo" to "hello", "hllo" to "hello", "godo" to "good", "goood" to "good", "gud" to "good",
+        "helo" to "hello", "hllo" to "hello", "gello" to "hello", "hwllo" to "hello", "hellp" to "hello",
+        "godo" to "good", "goood" to "good", "gud" to "good",
         "thnaks" to "thanks", "thansk" to "thanks", "thx" to "thanks", "tnx" to "thanks", "tx" to "thanks",
-        "plese" to "please", "plz" to "please", "pls" to "please", "plss" to "please",
+        "plese" to "please", "plz" to "please", "pls" to "please", "plss" to "please", "plzz" to "please",
         "sory" to "sorry", "srry" to "sorry", "beutiful" to "beautiful", "beautifull" to "beautiful",
         "keybord" to "keyboard", "keybaord" to "keyboard", "tomorow" to "tomorrow", "tommorow" to "tomorrow",
         "tmrw" to "tomorrow", "recieve" to "receive", "beleive" to "believe", "definatly" to "definitely",
@@ -149,15 +201,17 @@ class PredictionEngine(context: Context? = null) {
         "smth" to "something", "nthg" to "nothing", "evry" to "every", "evrything" to "everything",
         "rly" to "really", "rlly" to "really", "bc" to "because", "np" to "no problem",
         "omw" to "on my way", "brb" to "be right back", "idk" to "I don't know",
-        "tbh" to "to be honest", "btw" to "by the way",
-        // Common Hinglish shortcuts
+        "tbh" to "to be honest", "btw" to "by the way", "thankyou" to "thank you",
+        // Common Hinglish shortcuts & missing spaces
         "nhi" to "nahi", "ni" to "nahi", "h" to "hai", "hn" to "haan", "kr" to "kar",
         "kro" to "karo", "krna" to "karna", "krde" to "kardo", "bht" to "bahut", "bhut" to "bahut",
         "thk" to "theek", "m" to "main", "ap" to "aap", "tujh" to "tujhe", "mujh" to "mujhe",
-        "smjh" to "samajh", "zyda" to "zyada", "jyda" to "zyada", "cl" to "call", "pls" to "please"
+        "smjh" to "samajh", "zyda" to "zyada", "jyda" to "zyada", "cl" to "call",
+        "kyahai" to "kya hai", "theekhai" to "theek hai", "thikh" to "theek hai",
+        "achha" to "accha", "bohot" to "bahut", "ksiae" to "kaise", "kese" to "kaise"
     )
 
-    private val trigrams: Map<String, List<String>> = mapOf(
+    private fun baseTrigramsMap(): Map<String, List<String>> = mapOf(
         "how are" to listOf("you", "things", "your"),
         "how is" to listOf("it", "your", "everything"),
         "what are" to listOf("you", "we", "they"),
@@ -273,15 +327,22 @@ class PredictionEngine(context: Context? = null) {
         currentWord: String,
         previousWord: String,
         twoWordsBack: String = "",
-        personal: Map<String, Int> = emptyMap()
+        personal: Map<String, Int> = emptyMap(),
+        userBigramNext: List<String> = emptyList()
     ): List<String> {
         val raw = currentWord.trim()
         val prev = previousWord.trim().lowercase().trimEnd('.', ',', '!', '?', ';', ':')
         val prev2 = twoWordsBack.trim().lowercase().trimEnd('.', ',', '!', '?', ';', ':')
 
+        // === Next-word prediction (empty current token): User Habits -> Trigrams -> 30K Bigrams ===
         if (raw.isEmpty()) {
             val trigramKey = if (prev2.isNotEmpty() && prev.isNotEmpty()) "$prev2 $prev" else ""
-            val list = trigrams[trigramKey] ?: bigrams[prev] ?: listOf("I", "The", "How")
+            val combined = ArrayList<String>(6)
+            combined.addAll(userBigramNext)
+            trigrams[trigramKey]?.let { combined.addAll(it) }
+            bigrams[prev]?.let { combined.addAll(it) }
+            val unique = combined.distinct()
+            val list = if (unique.isNotEmpty()) unique.take(3) else listOf("I", "The", "How")
             return when {
                 list.size >= 3 -> listOf(list[1], list[0], list[2])
                 else -> list.take(3)
@@ -293,10 +354,11 @@ class PredictionEngine(context: Context? = null) {
         val isTitleCase = raw.first().isUpperCase() && !isAllCaps
 
         val ext = extDict
-        val exactValid = wordRank.containsKey(lower) || personal.containsKey(lower) || (ext?.lookupScore(lower) ?: 0) > 0
+        val exactTier1 = wordRank[lower]
+        val exactValid = exactTier1 != null || personal.containsKey(lower) || (ext?.lookupScore(lower) ?: 0) > 0
         val quickFix = quickFixes[lower]
 
-        // 1. Direct Gboard-style contraction / typo fix
+        // === Layer 3a: Direct Gboard-style contraction / shorthand fix ===
         if (quickFix != null && !quickFix.equals(raw, ignoreCase = false)) {
             val alt = findPrefixCandidates(lower, personal, limit = 3)
                 .firstOrNull { !it.word.equals(quickFix, ignoreCase = true) }?.word
@@ -308,32 +370,118 @@ class PredictionEngine(context: Context? = null) {
             ).distinct().take(3)
         }
 
-        // 2. Blazing-fast bucketed prefix completions + extended 560K binary-search fallback + contextual boost
-        val contextBoost = bigrams[prev]?.toSet() ?: emptySet()
-        val candidates = findPrefixCandidates(lower, personal, limit = 40).toMutableList()
-        if (ext != null && (candidates.size < 4 || (lower.length >= 4 && !wordRank.containsKey(lower)))) {
-            val seen = candidates.mapTo(HashSet(candidates.size * 2)) { it.word }
-            candidates.addAll(ext.findPrefix(lower, exclude = seen, limit = 16))
+        // === Layer 5: Multi-signal candidate fusion map (word -> fused score) ===
+        val contextBoost = HashSet<String>(10).apply {
+            bigrams[prev]?.let { addAll(it) }
+            trigrams[if (prev2.isNotEmpty() && prev.isNotEmpty()) "$prev2 $prev" else ""]?.let { addAll(it) }
         }
-        val prefixMatches = candidates
-            .sortedByDescending { entry ->
-                val exactBoost = if (entry.word == lower && exactValid) 140 else 0
-                val ctxBoost = if (entry.word in contextBoost) 160 else 0
-                val distPenalty = (entry.word.length - lower.length) * 11
-                entry.score + exactBoost + ctxBoost - distPenalty
+        val userCtxBoost = userBigramNext.toSet()
+
+        val fused = LinkedHashMap<String, Int>(32)
+        fun addCandidate(word: String, score: Int) {
+            val prevScore = fused[word]
+            if (prevScore == null || score > prevScore) {
+                fused[word] = score
             }
-            .map { it.word }
+        }
+
+        // Layer 4a: Fast Tier 1 prefix completions
+        val prefixHits = findPrefixCandidates(lower, personal, limit = 40)
+        for (entry in prefixHits) {
+            val exactBonus = if (entry.word == lower && exactValid) 150 else 0
+            val ctxBonus = if (entry.word in contextBoost) 185 else 0
+            val userCtxBonus = if (entry.word in userCtxBoost) 260 else 0
+            val distPenalty = (entry.word.length - lower.length) * 11
+            addCandidate(entry.word, entry.score + exactBonus + ctxBonus + userCtxBonus - distPenalty)
+        }
+
+        // Layer 4b: Extended 935,717-word binary-search completion fallback
+        if (ext != null && (prefixHits.size < 4 || (lower.length >= 4 && exactTier1 == null))) {
+            val seen = prefixHits.mapTo(HashSet(prefixHits.size * 2)) { it.word }
+            for (entry in ext.findPrefix(lower, exclude = seen, limit = 14)) {
+                val exactBonus = if (entry.word == lower) 160 else 0
+                val distPenalty = (entry.word.length - lower.length) * 12
+                addCandidate(entry.word, entry.score + exactBonus - distPenalty)
+            }
+        }
+
+        // Layer 3b: Repeated-character collapse ("helloooo" -> "hello", "acchaaa" -> "accha")
+        if (!exactValid && lower.length >= 3) {
+            val collapsed = collapseRepeats(lower)
+            if (collapsed != lower) {
+                val cScore = wordRank[collapsed] ?: (ext?.lookupScore(collapsed) ?: 0)
+                if (cScore > 0) addCandidate(collapsed, cScore + 260)
+                val collapsedOne = collapseToSingle(lower)
+                if (collapsedOne != collapsed && collapsedOne != lower) {
+                    val c1Score = wordRank[collapsedOne] ?: (ext?.lookupScore(collapsedOne) ?: 0)
+                    if (c1Score > 0) addCandidate(collapsedOne, c1Score + 220)
+                }
+            }
+        }
+
+        // Layer 3c: Phonetic sound-alike matching (huge for Hinglish & phonetic English!)
+        if (lower.length >= 3 && (!exactValid || fused.size < 3)) {
+            val pk = phoneticKey(lower)
+            phoneticIndex[pk]?.forEach { entry ->
+                if (entry.word != lower) {
+                    val ctxBonus = if (entry.word in contextBoost) 150 else 0
+                    val simBonus = if (entry.word[0] == lower[0]) 60 else 0
+                    addCandidate(entry.word, entry.score + ctxBonus + simBonus - 120)
+                }
+            }
+        }
+
+        // Layer 3d: Consonant-skeleton (vowel-dropped typos: "beautfl" -> "beautiful", "smjh" -> "samajh")
+        if (lower.length >= 4 && (!exactValid || fused.size < 3)) {
+            val sk = consonantSkeleton(lower)
+            if (sk.length >= 3) {
+                skeletonIndex[sk]?.forEach { entry ->
+                    if (entry.word != lower) {
+                        val ctxBonus = if (entry.word in contextBoost) 140 else 0
+                        addCandidate(entry.word, entry.score + ctxBonus - 140)
+                    }
+                }
+            }
+        }
+
+        // Layer 3e: Missing-space split recovery ("howare" -> "how are", "kyahai" -> "kya hai")
+        var splitSuggestion: String? = null
+        if (!exactValid && lower.length in 5..16) {
+            splitSuggestion = findBestSplit(lower)
+        }
+
+        // Layer 3f: 2-error tolerant Spatial QWERTY + Damerau-Levenshtein fuzzy correction
+        if (lower.length >= 2 && (!exactValid || fused.size < 3)) {
+            val maxDist = if (lower.length >= 5) 1.95f else 1.45f
+            val minFreq = if (exactValid) 420 else 280
+            val fuzzy = findFuzzyCandidates(
+                lower = lower,
+                exclude = fused.keys,
+                maxDist = maxDist,
+                minFreq = minFreq,
+                contextBoost = contextBoost,
+                userCtxBoost = userCtxBoost,
+                limit = 4
+            )
+            for ((w, sc) in fuzzy) {
+                addCandidate(w, sc)
+            }
+        }
+
+        val rankedWords = fused.entries
+            .sortedByDescending { it.value }
+            .map { applyCase(it.key, isTitleCase, isAllCaps) }
             .distinct()
-            .take(5)
+            .take(3)
             .toMutableList()
 
-        // 3. Bucketed spatial QWERTY typo correction when needed
-        if (lower.length >= 2 && (!exactValid || prefixMatches.size < 3)) {
-            val fuzzy = findFuzzyCandidates(lower, exclude = prefixMatches.toSet(), maxDist = 1.40f, minFreq = 320, limit = 3)
-            prefixMatches.addAll(fuzzy)
+        if (splitSuggestion != null && rankedWords.size < 3) {
+            rankedWords.add(if (rankedWords.isEmpty()) 0 else 1, splitSuggestion)
+        } else if (splitSuggestion != null && !exactValid && fused.values.maxOrNull()?.let { it < 420 } == true) {
+            rankedWords.add(0, splitSuggestion)
         }
 
-        val ranked = prefixMatches.distinct().take(3).map { applyCase(it, isTitleCase, isAllCaps) }
+        val ranked = rankedWords.distinct().take(3)
         if (ranked.isEmpty()) return listOf(raw)
         if (ranked.size == 1) {
             return if (ranked[0].equals(raw, ignoreCase = true)) listOf(raw) else listOf(raw, ranked[0])
@@ -347,6 +495,55 @@ class PredictionEngine(context: Context? = null) {
         } else {
             listOfNotNull(ranked.getOrNull(1), primary, ranked.getOrNull(2)).distinct().take(3)
         }
+    }
+
+    fun autoCorrectionFor(
+        word: String,
+        personal: Map<String, Int> = emptyMap(),
+        previousWord: String = ""
+    ): String? {
+        val raw = word.trim()
+        if (raw.isEmpty() || raw.any { !it.isLetter() && it != '\'' }) return null
+        val lower = raw.lowercase()
+        val isAllCaps = raw.length > 1 && raw.all { it.isUpperCase() }
+        val isTitleCase = raw.first().isUpperCase() && !isAllCaps
+
+        quickFixes[lower]?.let { fixed ->
+            if (!fixed.contains(' ') && fixed != raw) return applyCase(fixed, isTitleCase, isAllCaps)
+        }
+        // NEVER auto-correct a valid word from Tier 1 OR the 935,717-word Tier 2 dictionary!
+        if (raw.length < 3 || wordRank.containsKey(lower) || personal.containsKey(lower) || (extDict?.lookupScore(lower) ?: 0) > 0) {
+            return null
+        }
+
+        // 1. Check repeated-character collapse ("helloooo" -> "hello")
+        val collapsed = collapseRepeats(lower)
+        if (collapsed != lower && (wordRank[collapsed] ?: 0) >= 420) {
+            return applyCase(collapsed, isTitleCase, isAllCaps)
+        }
+
+        // 2. Check high-confidence phonetic or spatial edit correction (up to 1.25 spatial distance)
+        val ctx = bigrams[previousWord.lowercase().trim()]?.toSet() ?: emptySet()
+        val best = findFuzzyCandidates(
+            lower = lower,
+            exclude = emptySet(),
+            maxDist = if (lower.length >= 5) 1.25f else 0.98f,
+            minFreq = 440,
+            contextBoost = ctx,
+            userCtxBoost = emptySet(),
+            limit = 1
+        ).firstOrNull()?.first
+        if (best != null) return applyCase(best, isTitleCase, isAllCaps)
+
+        // 3. Fallback: high-confidence skeleton match (only if exact unique match in top 15K)
+        if (lower.length >= 5) {
+            val sk = consonantSkeleton(lower)
+            val skHits = skeletonIndex[sk]?.filter { it.score >= 600 && abs(it.word.length - lower.length) <= 2 }
+            if (skHits != null && skHits.size == 1) {
+                return applyCase(skHits[0].word, isTitleCase, isAllCaps)
+            }
+        }
+        return null
     }
 
     private fun findPrefixCandidates(
@@ -372,7 +569,6 @@ class PredictionEngine(context: Context? = null) {
                 if (out.size >= limit && pBonus == 0) break
             }
         }
-        // Include matching personal words that aren't in the core bucket
         if (personal.isNotEmpty()) {
             for ((w, count) in personal) {
                 if (w.startsWith(lower) && !wordRank.containsKey(w)) {
@@ -388,47 +584,119 @@ class PredictionEngine(context: Context? = null) {
         exclude: Set<String>,
         maxDist: Float,
         minFreq: Int,
+        contextBoost: Set<String>,
+        userCtxBoost: Set<String>,
         limit: Int
-    ): List<String> {
+    ): List<Pair<String, Int>> {
         val c0 = lower[0] - 'a'
         if (c0 !in 0..25) return emptyList()
 
-        val minLen = (lower.length - 1).coerceAtLeast(2)
-        val maxLen = (lower.length + 1).coerceAtMost(17)
+        val lenDelta = if (lower.length >= 6) 2 else 1
+        val minLen = (lower.length - lenDelta).coerceAtLeast(2)
+        val maxLen = (lower.length + lenDelta).coerceAtMost(17)
         val neighbors = firstLetterNeighbors[c0]
-        val scored = ArrayList<Pair<String, Int>>(16)
+        val scored = ArrayList<Pair<String, Int>>(24)
 
         for (nIdx in neighbors) {
             for (len in minLen..maxLen) {
                 val bucket = fuzzyBuckets[nIdx][len]
                 for (entry in bucket) {
-                    if (entry.score < minFreq) break // buckets are pre-sorted descending!
+                    if (entry.score < minFreq) break
                     if (entry.word in exclude) continue
                     val d = spatialEditDistance(lower, entry.word)
                     if (d <= maxDist) {
-                        scored.add(entry.word to (entry.score - (d * 520).toInt()))
+                        val ctxBonus = if (entry.word in contextBoost) 160 else 0
+                        val uBonus = if (entry.word in userCtxBoost) 220 else 0
+                        scored.add(entry.word to (entry.score + ctxBonus + uBonus - (d * 460).toInt()))
                     }
                 }
             }
         }
-        return scored.sortedByDescending { it.second }.map { it.first }.take(limit)
+        return scored.sortedByDescending { it.second }.take(limit)
     }
 
-    fun autoCorrectionFor(word: String, personal: Map<String, Int> = emptyMap()): String? {
-        val raw = word.trim()
-        if (raw.isEmpty() || raw.any { !it.isLetter() && it != '\'' }) return null
-        val lower = raw.lowercase()
-        val isAllCaps = raw.length > 1 && raw.all { it.isUpperCase() }
-        val isTitleCase = raw.first().isUpperCase() && !isAllCaps
-
-        quickFixes[lower]?.let { fixed ->
-            if (!fixed.contains(' ') && fixed != raw) return applyCase(fixed, isTitleCase, isAllCaps)
+    private fun findBestSplit(lower: String): String? {
+        var bestPair: String? = null
+        var bestScore = 0
+        for (i in 2 until lower.length - 1) {
+            val left = lower.substring(0, i)
+            val right = lower.substring(i)
+            val s1 = wordRank[left] ?: continue
+            val s2 = wordRank[right] ?: continue
+            if (s1 >= 730 && s2 >= 730) {
+                val biHit = if (bigrams[left]?.contains(right) == true) 300 else 0
+                val total = s1 + s2 + biHit
+                if (total > bestScore) {
+                    bestScore = total
+                    bestPair = "$left $right"
+                }
+            }
         }
-        if (raw.length < 3 || wordRank.containsKey(lower) || personal.containsKey(lower) || (extDict?.lookupScore(lower) ?: 0) > 0) return null
+        return bestPair
+    }
 
-        val best = findFuzzyCandidates(lower, exclude = emptySet(), maxDist = 0.98f, minFreq = 450, limit = 1)
-            .firstOrNull() ?: return null
-        return applyCase(best, isTitleCase, isAllCaps)
+    private fun collapseRepeats(s: String): String {
+        val sb = StringBuilder(s.length)
+        var run = 1
+        for (i in s.indices) {
+            val c = s[i]
+            if (i > 0 && c == s[i - 1]) {
+                run++
+                if (run <= 2) sb.append(c)
+            } else {
+                run = 1
+                sb.append(c)
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun collapseToSingle(s: String): String {
+        val sb = StringBuilder(s.length)
+        for (i in s.indices) {
+            if (i == 0 || s[i] != s[i - 1]) sb.append(s[i])
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Phonetic normalization tuned for BOTH English & Indian Hinglish chat spellings:
+     * "theek"/"thik", "kaise"/"kese", "jyada"/"zyada", "phone"/"fone", "accha"/"acha".
+     */
+    private fun phoneticKey(word: String): String {
+        var s = word.lowercase()
+            .replace("ph", "f")
+            .replace("ck", "k")
+            .replace("chh", "ch")
+            .replace("sh", "s")
+            .replace("th", "t")
+            .replace("dh", "d")
+            .replace("gh", "g")
+            .replace("kh", "k")
+            .replace("bh", "b")
+            .replace("ee", "i")
+            .replace("oo", "u")
+            .replace("aa", "a")
+            .replace("ai", "e")
+            .replace("au", "o")
+            .replace('v', 'w')
+            .replace('z', 'j')
+            .replace('q', 'k')
+        if (s.startsWith('c')) s = "k" + s.substring(1)
+        return collapseToSingle(s)
+    }
+
+    private fun consonantSkeleton(word: String): String {
+        val sb = StringBuilder(word.length)
+        for (i in word.indices) {
+            val c = word[i]
+            if (i == 0 || c !in "aeiou") {
+                if (sb.isEmpty() || sb[sb.length - 1] != c) {
+                    sb.append(c)
+                }
+            }
+        }
+        return sb.toString()
     }
 
     private fun applyCase(word: String, titleCase: Boolean, allCaps: Boolean): String {
@@ -453,14 +721,14 @@ class PredictionEngine(context: Context? = null) {
                 val c2 = b[j - 1]
                 val subCost = if (c1 == c2) 0f else {
                     when {
-                        keyDistance(c1, c2) <= 1.25f -> 0.50f
-                        keyDistance(c1, c2) <= 1.80f -> 0.85f
-                        else -> 1.15f
+                        keyDistance(c1, c2) <= 1.25f -> 0.45f
+                        keyDistance(c1, c2) <= 1.80f -> 0.82f
+                        else -> 1.12f
                     }
                 }
                 var best = min(dp[i - 1][j] + 1f, min(dp[i][j - 1] + 1f, dp[i - 1][j - 1] + subCost))
                 if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
-                    best = min(best, dp[i - 2][j - 2] + 0.42f)
+                    best = min(best, dp[i - 2][j - 2] + 0.38f)
                 }
                 dp[i][j] = best
             }
@@ -491,7 +759,7 @@ class PredictionEngine(context: Context? = null) {
     private fun loadExtendedDictionary(context: Context): ExtendedDictionary? {
         return try {
             DataInputStream(
-                BufferedInputStream(GZIPInputStream(context.assets.open("dict_full.pak")), 32 * 1024)
+                BufferedInputStream(GZIPInputStream(context.assets.open("dict_full.pak")), 64 * 1024)
             ).use { dis ->
                 val count = dis.readInt()
                 val totalBytes = dis.readInt()
@@ -522,8 +790,8 @@ class PredictionEngine(context: Context? = null) {
     }
 
     /**
-     * Memory-compact packed ASCII binary-search dictionary holding 560,005 words in ~8.7 MB RAM
-     * (vs ~180 MB for boxed String/HashMap entries!). Supports <0.01ms exact spell-check and
+     * Memory-compact packed ASCII binary-search dictionary holding 935,717 words in ~14.5 MB RAM
+     * (vs ~300 MB for boxed String/HashMap entries!). Supports <0.01ms exact spell-check and
      * <0.2ms prefix completion lookup.
      */
     private class ExtendedDictionary(
@@ -555,7 +823,7 @@ class PredictionEngine(context: Context? = null) {
             if (pLen == 0 || pLen > 25) return emptyList()
             val start = lowerBound(prefix)
             val hits = ArrayList<WordEntry>(limit * 2)
-            val maxScan = min(count, start + 350)
+            val maxScan = min(count, start + 400)
             for (i in start until maxScan) {
                 if (!hasPrefixAt(i, prefix)) break
                 val off = offsets[i]

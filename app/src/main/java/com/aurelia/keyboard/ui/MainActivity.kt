@@ -71,6 +71,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.aurelia.keyboard.BuildConfig
@@ -82,6 +84,7 @@ import com.aurelia.keyboard.theme.AureliaThemeSpec
 import com.aurelia.keyboard.theme.AureliaThemes
 import com.aurelia.keyboard.theme.ThemeCategory
 import com.aurelia.keyboard.update.AppUpdateManager
+import com.aurelia.keyboard.update.UpdateInfo
 import com.aurelia.keyboard.update.UpdateState
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -128,10 +131,38 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
     var sandboxText by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(activeTheme.category) }
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+
+    fun startUpdateDownload(info: UpdateInfo) {
+        coroutineScope.launch {
+            updateState = UpdateState.Downloading(info, 0, 0L, -1L)
+            val res = AppUpdateManager.downloadUpdate(context, info) { dl, tot, pct ->
+                updateState = UpdateState.Downloading(info, pct, dl, tot)
+            }
+            res.fold(
+                onSuccess = { file ->
+                    if (AppUpdateManager.canInstallPackages(context)) {
+                        updateState = UpdateState.ReadyToInstall(info, file)
+                        AppUpdateManager.launchInstaller(context, file)
+                    } else {
+                        updateState = UpdateState.NeedsInstallPermission(info, file)
+                        AppUpdateManager.openInstallPermissionSettings(context)
+                    }
+                },
+                onFailure = { err ->
+                    updateState = UpdateState.Error(err.localizedMessage ?: "Download failed")
+                }
+            )
+        }
+    }
 
     LaunchedEffect(Unit) {
         updateState = UpdateState.Checking
-        updateState = AppUpdateManager.checkForUpdate()
+        val result = AppUpdateManager.checkForUpdate()
+        updateState = result
+        if (result is UpdateState.Available) {
+            showUpdateDialog = true
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -660,7 +691,11 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                                 .clickable {
                                     coroutineScope.launch {
                                         updateState = UpdateState.Checking
-                                        updateState = AppUpdateManager.checkForUpdate()
+                                        val result = AppUpdateManager.checkForUpdate()
+                                        updateState = result
+                                        if (result is UpdateState.Available) {
+                                            showUpdateDialog = true
+                                        }
                                     }
                                 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -673,28 +708,7 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(accent)
-                                .clickable {
-                                    coroutineScope.launch {
-                                        updateState = UpdateState.Downloading(st.info, 0, 0L, -1L)
-                                        val res = AppUpdateManager.downloadUpdate(context, st.info) { dl, tot, pct ->
-                                            updateState = UpdateState.Downloading(st.info, pct, dl, tot)
-                                        }
-                                        res.fold(
-                                            onSuccess = { file ->
-                                                if (AppUpdateManager.canInstallPackages(context)) {
-                                                    updateState = UpdateState.ReadyToInstall(st.info, file)
-                                                    AppUpdateManager.launchInstaller(context, file)
-                                                } else {
-                                                    updateState = UpdateState.NeedsInstallPermission(st.info, file)
-                                                    AppUpdateManager.openInstallPermissionSettings(context)
-                                                }
-                                            },
-                                            onFailure = { err ->
-                                                updateState = UpdateState.Error(err.localizedMessage ?: "Download failed")
-                                            }
-                                        )
-                                    }
-                                }
+                                .clickable { startUpdateDownload(st.info) }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
                             Text("Update", color = activeTheme.accentText.toComposeColor(), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
@@ -749,6 +763,197 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                         color = accent,
                         trackColor = cardBorder
                     )
+                }
+            }
+        }
+    }
+
+    if (showUpdateDialog && updateState !is UpdateState.Idle && updateState !is UpdateState.UpToDate && updateState !is UpdateState.Checking) {
+        val isBusyDownloading = updateState is UpdateState.Downloading
+        Dialog(
+            onDismissRequest = { if (!isBusyDownloading) showUpdateDialog = false },
+            properties = DialogProperties(
+                dismissOnBackPress = !isBusyDownloading,
+                dismissOnClickOutside = !isBusyDownloading
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(cardColor)
+                    .border(1.dp, cardBorder, RoundedCornerShape(22.dp))
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.14f))
+                            .border(1.dp, accent.copy(alpha = 0.35f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when (updateState) {
+                                is UpdateState.Downloading -> "Downloading Update…"
+                                is UpdateState.ReadyToInstall -> "Ready to Install"
+                                is UpdateState.NeedsInstallPermission -> "Permission Needed"
+                                is UpdateState.Error -> "Update Failed"
+                                else -> "New Update Available"
+                            },
+                            color = primaryText,
+                            fontSize = 16.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        val verText = when (val st = updateState) {
+                            is UpdateState.Available -> "v${BuildConfig.VERSION_NAME} → v${st.info.versionName}"
+                            is UpdateState.Downloading -> "v${st.info.versionName}"
+                            is UpdateState.ReadyToInstall -> "v${st.info.versionName} downloaded"
+                            is UpdateState.NeedsInstallPermission -> "Allow unknown apps to install v${st.info.versionName}"
+                            is UpdateState.Error -> st.message
+                            else -> ""
+                        }
+                        if (verText.isNotEmpty()) {
+                            Text(
+                                text = verText,
+                                color = if (updateState is UpdateState.Error) Color(0xFFEF4444) else accent,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                when (val st = updateState) {
+                    is UpdateState.Available -> {
+                        if (st.info.changelog.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(bgColor)
+                                    .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
+                                    .padding(12.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "WHAT'S NEW",
+                                        color = mutedText,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 1.2.sp
+                                    )
+                                    Text(
+                                        text = st.info.changelog,
+                                        color = primaryText,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 18.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    is UpdateState.Downloading -> {
+                        val sub = if (st.progress >= 0) {
+                            val dlMb = String.format("%.2f", st.downloadedBytes / (1024f * 1024f))
+                            val totMb = String.format("%.2f", st.totalBytes / (1024f * 1024f))
+                            "${st.progress}% · $dlMb / $totMb MB"
+                        } else {
+                            "Preparing download…"
+                        }
+                        Text(sub, color = mutedText, fontSize = 12.5.sp)
+                        if (st.progress >= 0) {
+                            LinearProgressIndicator(
+                                progress = { st.progress / 100f },
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                                color = accent,
+                                trackColor = cardBorder
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                                color = accent,
+                                trackColor = cardBorder
+                            )
+                        }
+                    }
+                    is UpdateState.ReadyToInstall -> {
+                        Text(
+                            text = "Tap Install below to update Patrick's Keyboard without losing any settings.",
+                            color = mutedText,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    is UpdateState.NeedsInstallPermission -> {
+                        Text(
+                            text = "Enable \"Install unknown apps\" for Patrick's Keyboard, then return to finish installing.",
+                            color = mutedText,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    else -> Unit
+                }
+
+                if (!isBusyDownloading) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(bgColor)
+                                .border(1.dp, cardBorder, RoundedCornerShape(13.dp))
+                                .clickable { showUpdateDialog = false }
+                                .padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Later", color = mutedText, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                        }
+
+                        val (ctaLabel, ctaAction) = when (val st = updateState) {
+                            is UpdateState.Available -> "Update Now" to { startUpdateDownload(st.info) }
+                            is UpdateState.ReadyToInstall -> "Install" to { AppUpdateManager.launchInstaller(context, st.apkFile) }
+                            is UpdateState.NeedsInstallPermission -> "Allow" to { AppUpdateManager.openInstallPermissionSettings(context) }
+                            is UpdateState.Error -> "Retry" to {
+                                coroutineScope.launch {
+                                    updateState = UpdateState.Checking
+                                    val result = AppUpdateManager.checkForUpdate()
+                                    updateState = result
+                                    if (result is UpdateState.Available) showUpdateDialog = true
+                                }
+                                Unit
+                            }
+                            else -> "OK" to { showUpdateDialog = false }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(accent)
+                                .clickable { ctaAction() }
+                                .padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(ctaLabel, color = activeTheme.accentText.toComposeColor(), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
         }

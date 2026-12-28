@@ -1,6 +1,6 @@
 {
-  "versionCode": 15,
-  "versionName": "1.0.14",
+  "versionCode": 16,
+  "versionName": "1.0.15",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Rounded the top-left and top-right corners of the keyboard panel (24dp smooth curve)\n• Made IME window & parent backgrounds transparent so outer corners reveal the app cleanly\n• Kept bottom edge square and flush with navigation bar"
+  "changelog": "• Added automatic 'New Update Available' popup dialog on app startup\n• Shows version upgrade, changelog, live download progress bar, and Update Now / Install / Allow / Later actions\n• Matches the Flat Minimal Studio theme"
 }

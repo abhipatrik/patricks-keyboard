@@ -1,0 +1,658 @@
+package com.aurelia.keyboard.ui
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.aurelia.keyboard.data.AureliaPreferences
+import com.aurelia.keyboard.data.HapticLevel
+import com.aurelia.keyboard.data.SoundProfile
+import com.aurelia.keyboard.ime.AureliaKeyboardView
+import com.aurelia.keyboard.ime.TactileFeedbackEngine
+import com.aurelia.keyboard.theme.AureliaThemeSpec
+import com.aurelia.keyboard.theme.AureliaThemes
+import com.aurelia.keyboard.theme.ThemeCategory
+import kotlin.math.roundToInt
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val prefs = AureliaPreferences.getInstance(this)
+        setContent {
+            MaterialTheme {
+                PatricksKeyboardStudio(prefs = prefs)
+            }
+        }
+    }
+}
+
+private fun Int.toComposeColor(): Color = Color(this)
+
+private fun isKeyboardEnabled(context: Context): Boolean {
+    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return false
+    return imm.enabledInputMethodList.any { it.packageName == context.packageName }
+}
+
+private fun isKeyboardSelected(context: Context): Boolean {
+    val current = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) ?: ""
+    return current.startsWith(context.packageName)
+}
+
+@Composable
+private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
+    val context = LocalContext.current
+    val hostView = LocalView.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val settings by prefs.settings.collectAsState()
+    val activeTheme = remember(settings.themeId, context.resources.configuration.uiMode) {
+        AureliaThemes.resolve(settings.themeId, context)
+    }
+    val tactile = remember(context) { TactileFeedbackEngine(context) }
+
+    var enabled by remember { mutableStateOf(isKeyboardEnabled(context)) }
+    var selected by remember { mutableStateOf(isKeyboardSelected(context)) }
+    var sandboxText by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(activeTheme.category) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                enabled = isKeyboardEnabled(context)
+                selected = isKeyboardSelected(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            tactile.release()
+        }
+    }
+
+    val bgColor by animateColorAsState(activeTheme.studioBg.toComposeColor(), tween(260), label = "bg")
+    val cardColor by animateColorAsState(activeTheme.studioCard.toComposeColor(), tween(260), label = "card")
+    val cardBorder by animateColorAsState(activeTheme.studioCardBorder.toComposeColor(), tween(260), label = "border")
+    val primaryText by animateColorAsState(activeTheme.stripTextPrimary.toComposeColor(), tween(260), label = "fg")
+    val mutedText by animateColorAsState(activeTheme.studioMuted.toComposeColor(), tween(260), label = "muted")
+    val accent by animateColorAsState(activeTheme.accentStart.toComposeColor(), tween(260), label = "accent")
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 36.dp)
+    ) {
+        // Editorial Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(
+                    text = "Patrick's Keyboard",
+                    color = primaryText,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.2.sp
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${activeTheme.displayName} · Flat Minimal Studio",
+                    color = mutedText,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            val statusLabel = when {
+                selected -> "ACTIVE"
+                enabled -> "SELECT"
+                else -> "SETUP"
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (selected) accent.copy(alpha = 0.16f) else cardColor)
+                    .border(1.dp, if (selected) accent.copy(alpha = 0.45f) else cardBorder, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 11.dp, vertical = 5.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) Color(0xFF34D399) else accent)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = statusLabel,
+                        color = if (selected) primaryText else mutedText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.2.sp
+                    )
+                }
+            }
+        }
+
+        // Onboarding Action Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (!enabled) accent else cardColor)
+                    .border(1.dp, if (enabled) cardBorder else Color.Transparent, RoundedCornerShape(14.dp))
+                    .clickable {
+                        context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                    }
+                    .padding(vertical = 12.dp, horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (enabled) Icons.Rounded.Check else Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = if (!enabled) activeTheme.accentText.toComposeColor() else accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (enabled) "1. Enabled" else "1. Enable",
+                        color = if (!enabled) activeTheme.accentText.toComposeColor() else primaryText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (enabled && !selected) accent else cardColor)
+                    .border(1.dp, if (enabled && !selected) Color.Transparent else cardBorder, RoundedCornerShape(14.dp))
+                    .clickable {
+                        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                        imm?.showInputMethodPicker()
+                    }
+                    .padding(vertical = 12.dp, horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (selected) Icons.Rounded.Check else Icons.Rounded.Keyboard,
+                        contentDescription = null,
+                        tint = if (enabled && !selected) activeTheme.accentText.toComposeColor() else accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (selected) "2. Active" else "2. Select",
+                        color = if (enabled && !selected) activeTheme.accentText.toComposeColor() else primaryText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+
+        // Live Keyboard Preview
+        SectionLabel("LIVE PREVIEW", mutedText)
+        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    AureliaKeyboardView(ctx).apply {
+                        applyConfig(activeTheme, settings)
+                    }
+                },
+                update = { view ->
+                    view.applyConfig(activeTheme, settings)
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Test Playground
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(cardColor)
+                .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 13.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (sandboxText.isEmpty()) {
+                        Text(
+                            text = "Tap here to test Patrick's Keyboard…",
+                            color = mutedText,
+                            fontSize = 13.5.sp
+                        )
+                    }
+                    BasicTextField(
+                        value = sandboxText,
+                        onValueChange = { sandboxText = it },
+                        textStyle = TextStyle(color = primaryText, fontSize = 14.sp),
+                        cursorBrush = SolidColor(accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        // Theme Categories (24 Themes across 5 categories!)
+        SectionLabel("THEMES · ${AureliaThemes.ALL.size} FINISHES", mutedText)
+        Spacer(Modifier.height(10.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(ThemeCategory.entries, key = { it.id }) { cat ->
+                val isCat = selectedCategory == cat
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (isCat) accent else cardColor)
+                        .border(1.dp, if (isCat) Color.Transparent else cardBorder, RoundedCornerShape(20.dp))
+                        .clickable { selectedCategory = cat }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = cat.label,
+                        color = if (isCat) activeTheme.accentText.toComposeColor() else mutedText,
+                        fontSize = 12.sp,
+                        fontWeight = if (isCat) FontWeight.SemiBold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        val categoryThemes = remember(selectedCategory, context.resources.configuration.uiMode) {
+            AureliaThemes.byCategory(selectedCategory).map { spec ->
+                if (spec.isDynamicAdaptive) AureliaThemes.resolve(spec.id, context) else spec
+            }
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(categoryThemes, key = { it.id }) { spec ->
+                ThemeFinishCard(
+                    spec = spec,
+                    isSelected = spec.id == settings.themeId,
+                    onClick = { prefs.update { it.copy(themeId = spec.id) } }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        // 11 Studio Sound Profiles
+        SectionLabel("TYPING SOUND · 10 STUDIO PROFILES", mutedText)
+        Spacer(Modifier.height(10.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(SoundProfile.entries, key = { it.id }) { profile ->
+                val active = settings.soundProfile == profile
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (active) accent.copy(alpha = 0.16f) else cardColor)
+                        .border(1.dp, if (active) accent else cardBorder, RoundedCornerShape(14.dp))
+                        .clickable {
+                            prefs.update { it.copy(soundProfile = profile) }
+                            tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, profile)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = profile.label,
+                        color = if (active) primaryText else mutedText,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                    )
+                    Text(
+                        text = profile.subtitle,
+                        color = mutedText,
+                        fontSize = 10.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+
+        // Haptic Weight Selector
+        SectionLabel("HAPTIC WEIGHT", mutedText)
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            HapticLevel.entries.forEach { level ->
+                val active = settings.hapticLevel == level
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (active) accent.copy(alpha = 0.18f) else cardColor)
+                        .border(1.dp, if (active) accent else cardBorder, RoundedCornerShape(12.dp))
+                        .clickable {
+                            prefs.update { it.copy(hapticLevel = level) }
+                            tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, level, SoundProfile.OFF)
+                        }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = level.label,
+                        color = if (active) primaryText else mutedText,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        // Keycap Geometry Sliders
+        SectionLabel("KEYCAP GEOMETRY", mutedText)
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(cardColor)
+                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Key Height", color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text("${(settings.keyHeightScale * 100).roundToInt()}%", color = accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Slider(
+                value = settings.keyHeightScale,
+                onValueChange = { v -> prefs.update { it.copy(keyHeightScale = v) } },
+                valueRange = 0.80f..1.12f,
+                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = cardBorder)
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Corner Softness", color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text("${settings.cornerRadiusDp.roundToInt()} dp", color = accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Slider(
+                value = settings.cornerRadiusDp,
+                onValueChange = { v -> prefs.update { it.copy(cornerRadiusDp = v) } },
+                valueRange = 6.0f..13.5f,
+                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = cardBorder)
+            )
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        // Layout & Intelligence Toggles
+        SectionLabel("LAYOUT & INTELLIGENCE", mutedText)
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(cardColor)
+                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+        ) {
+            ToggleRow("Show Suggestion Strip", "Toggle top Gboard-style word bar", settings.showSuggestionStrip, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(showSuggestionStrip = it) }
+            }
+            RowDivider(cardBorder)
+            ToggleRow("Hide Comma, Full Stop & Emoji", "Hidden by default; shown when Shift is pressed", settings.hideBottomSymbols, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(hideBottomSymbols = it) }
+            }
+            RowDivider(cardBorder)
+            ToggleRow("Auto-Correct on Space", "Automatically fix typos like Gboard", settings.autoCorrectOnSpace, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(autoCorrectOnSpace = it) }
+            }
+            RowDivider(cardBorder)
+            ToggleRow("Glide Typing", "Swipe smoothly across letters to type", settings.enableGlideTyping, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(enableGlideTyping = it) }
+            }
+            RowDivider(cardBorder)
+            ToggleRow("Key Press Popup", "Floating bubble when tapping keys", settings.showKeyPopup, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(showKeyPopup = it) }
+            }
+            RowDivider(cardBorder)
+            ToggleRow("Spacebar Trackpad Cursor", "Slide horizontally to move cursor", settings.enableSpaceTrackpad, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(enableSpaceTrackpad = it) }
+            }
+            RowDivider(cardBorder)
+            ToggleRow("Dedicated Number Row", "Permanent 1–0 row above QWERTY", settings.showNumberRow, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(showNumberRow = it) }
+            }
+            RowDivider(cardBorder)
+            ToggleRow("Auto-Capitalize", "Capitalize start of sentences", settings.autoCapitalize, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(autoCapitalize = it) }
+            }
+            RowDivider(cardBorder)
+            ToggleRow("Double-Space Period", "Insert period on double-tap space", settings.doubleSpacePeriod, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(doubleSpacePeriod = it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, color: Color) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.4.sp,
+        modifier = Modifier.padding(horizontal = 22.dp)
+    )
+}
+
+@Composable
+private fun ThemeFinishCard(
+    spec: AureliaThemeSpec,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(146.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(spec.trayTop.toComposeColor())
+            .border(
+                width = if (isSelected) 2.dp else 0.75.dp,
+                color = if (isSelected) spec.accentStart.toComposeColor() else spec.stripDivider.toComposeColor(),
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(11.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf("Q", "W", "E", "R").forEach { letter ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(spec.keyTop.toComposeColor()),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(letter, color = spec.keyText.toComposeColor(), fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.weight(1f).height(11.dp).clip(RoundedCornerShape(4.dp)).background(spec.modTop.toComposeColor()))
+            Box(Modifier.weight(2.2f).height(11.dp).clip(RoundedCornerShape(4.dp)).background(spec.keyTop.toComposeColor()))
+            Box(Modifier.weight(1.1f).height(11.dp).clip(RoundedCornerShape(4.dp)).background(spec.accentStart.toComposeColor()))
+        }
+        Spacer(Modifier.height(9.dp))
+        Text(
+            text = spec.displayName,
+            color = spec.keyText.toComposeColor(),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = spec.subtitle,
+            color = spec.keyHintText.toComposeColor(),
+            fontSize = 9.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun RowDivider(color: Color) {
+    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 0.6.dp, color = color)
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    primaryColor: Color,
+    mutedColor: Color,
+    accent: Color,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = primaryColor, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = mutedColor, fontSize = 11.sp)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = accent,
+                uncheckedTrackColor = mutedColor.copy(alpha = 0.22f),
+                uncheckedBorderColor = Color.Transparent
+            )
+        )
+    }
+}

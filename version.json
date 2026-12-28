@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "1.0.3",
+  "versionCode": 5,
+  "versionName": "1.0.4",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Authentic iOS 10 keyboard sounds (standard, space, delete, return)\n• Inbuilt OTA update engine with live download progress & one-tap install"
+  "changelog": "• New Command ⌘ keycap app icon\n• 1st-image pill keyboard layout: (123) (☺) (space) (return)\n• Apple Liquid Glass UI across Studio buttons, pills & keyboard\n• Fixed Row 1 (q-p) & Number Row floating key popups"
 }

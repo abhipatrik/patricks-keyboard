@@ -33,6 +33,7 @@ data class KeyModel(
     val kind: KeyKind = KeyKind.LETTER,
     val weight: Float = 1.0f,
     val isModifier: Boolean = false,
+    val isPill: Boolean = false,
     val bounds: RectF = RectF(),
     val drawRect: RectF = RectF()
 )
@@ -44,15 +45,14 @@ object KeyboardLayouts {
         includeNumberRow: Boolean,
         shiftState: ShiftState,
         returnLabel: String = "return",
-        showCommaKey: Boolean = true,
+        showCommaKey: Boolean = false,
         showEmojiKey: Boolean = true,
-        showPeriodKey: Boolean = true,
+        showPeriodKey: Boolean = false,
         revealHiddenOnShift: Boolean = true
     ): List<List<KeyModel>> {
         val rows = mutableListOf<List<KeyModel>>()
         val shiftActive = shiftState != ShiftState.OFF
 
-        // Each bottom key is controlled INDEPENDENTLY, with optional reveal on Shift!
         val commaVisible = showCommaKey || (revealHiddenOnShift && shiftActive)
         val emojiVisible = showEmojiKey || (revealHiddenOnShift && shiftActive)
         val periodVisible = showPeriodKey || (revealHiddenOnShift && shiftActive)
@@ -82,13 +82,13 @@ object KeyboardLayouts {
                     }
                 )
                 val row3 = mutableListOf<KeyModel>()
-                row3.add(KeyModel(id = "shift", label = "shift", kind = KeyKind.SHIFT, weight = 1.48f, isModifier = true))
+                row3.add(KeyModel(id = "shift", label = "shift", kind = KeyKind.SHIFT, weight = 1.46f, isModifier = true))
                 "zxcvbnm".forEach { ch ->
                     val lower = ch.toString()
                     val display = if (shiftActive) lower.uppercase() else lower
                     row3.add(KeyModel(id = lower, label = display, output = display, kind = KeyKind.LETTER))
                 }
-                row3.add(KeyModel(id = "backspace", label = "del", kind = KeyKind.BACKSPACE, weight = 1.48f, isModifier = true))
+                row3.add(KeyModel(id = "backspace", label = "del", kind = KeyKind.BACKSPACE, weight = 1.46f, isModifier = true))
                 rows.add(row3)
             }
 
@@ -104,11 +104,11 @@ object KeyboardLayouts {
                     }
                 )
                 val row3 = mutableListOf<KeyModel>()
-                row3.add(KeyModel(id = "mode_ext", label = "#+=", kind = KeyKind.MODE_SWITCH, weight = 1.48f, isModifier = true))
+                row3.add(KeyModel(id = "mode_ext", label = "#+=", kind = KeyKind.MODE_SWITCH, weight = 1.46f, isModifier = true))
                 listOf(".", ",", "?", "!", "'").forEach { ch ->
-                    row3.add(KeyModel(id = "sym2_$ch", label = ch, output = ch, kind = KeyKind.SYMBOL, weight = 1.40f))
+                    row3.add(KeyModel(id = "sym2_$ch", label = ch, output = ch, kind = KeyKind.SYMBOL, weight = 1.41f))
                 }
-                row3.add(KeyModel(id = "backspace", label = "del", kind = KeyKind.BACKSPACE, weight = 1.48f, isModifier = true))
+                row3.add(KeyModel(id = "backspace", label = "del", kind = KeyKind.BACKSPACE, weight = 1.46f, isModifier = true))
                 rows.add(row3)
             }
 
@@ -124,38 +124,39 @@ object KeyboardLayouts {
                     }
                 )
                 val row3 = mutableListOf<KeyModel>()
-                row3.add(KeyModel(id = "mode_sym", label = "?123", kind = KeyKind.MODE_SWITCH, weight = 1.48f, isModifier = true))
+                row3.add(KeyModel(id = "mode_sym", label = "123", kind = KeyKind.MODE_SWITCH, weight = 1.46f, isModifier = true))
                 listOf(".", ",", "?", "!", "'").forEach { ch ->
-                    row3.add(KeyModel(id = "ext3_$ch", label = ch, output = ch, kind = KeyKind.SYMBOL, weight = 1.40f))
+                    row3.add(KeyModel(id = "ext3_$ch", label = ch, output = ch, kind = KeyKind.SYMBOL, weight = 1.41f))
                 }
-                row3.add(KeyModel(id = "backspace", label = "del", kind = KeyKind.BACKSPACE, weight = 1.48f, isModifier = true))
+                row3.add(KeyModel(id = "backspace", label = "del", kind = KeyKind.BACKSPACE, weight = 1.46f, isModifier = true))
                 rows.add(row3)
             }
         }
 
-        // Dynamic bottom row: always sums to exact 10.0f for seamless edge-to-edge alignment
+        // Exact 1st-image bottom row: full-capsule Liquid Glass pills!
+        // (123)  (☺)  (      space      )  (  return  )
         val modeId = if (mode == KeyboardMode.ALPHA) "mode_sym" else "mode_alpha"
-        val modeLabel = if (mode == KeyboardMode.ALPHA) "?123" else "ABC"
-        val leftWeight = 1.38f
-        val rightWeight = 1.68f
+        val modeLabel = if (mode == KeyboardMode.ALPHA) "123" else "ABC"
+        val leftWeight = 1.32f
+        val rightWeight = 2.45f
         val commaW = if (commaVisible) 0.88f else 0f
-        val emojiW = if (emojiVisible) 1.02f else 0f
+        val emojiW = if (emojiVisible) 1.18f else 0f
         val periodW = if (periodVisible) 0.88f else 0f
-        val spaceW = (10.0f - leftWeight - rightWeight - commaW - emojiW - periodW).coerceAtLeast(3.2f)
+        val spaceW = (10.0f - leftWeight - rightWeight - commaW - emojiW - periodW).coerceAtLeast(3.0f)
 
         val bottom = mutableListOf<KeyModel>()
-        bottom.add(KeyModel(id = modeId, label = modeLabel, kind = KeyKind.MODE_SWITCH, weight = leftWeight, isModifier = true))
+        bottom.add(KeyModel(id = modeId, label = modeLabel, kind = KeyKind.MODE_SWITCH, weight = leftWeight, isModifier = true, isPill = true))
         if (commaVisible) {
-            bottom.add(KeyModel(id = "comma", label = ",", output = ",", kind = KeyKind.SYMBOL, weight = commaW, isModifier = true))
+            bottom.add(KeyModel(id = "comma", label = ",", output = ",", kind = KeyKind.SYMBOL, weight = commaW, isModifier = true, isPill = true))
         }
         if (emojiVisible) {
-            bottom.add(KeyModel(id = "emoji", label = "emoji", kind = KeyKind.EMOJI, weight = emojiW, isModifier = true))
+            bottom.add(KeyModel(id = "emoji", label = "emoji", kind = KeyKind.EMOJI, weight = emojiW, isModifier = true, isPill = true))
         }
-        bottom.add(KeyModel(id = "space", label = "English", output = " ", kind = KeyKind.SPACE, weight = spaceW))
+        bottom.add(KeyModel(id = "space", label = "space", output = " ", kind = KeyKind.SPACE, weight = spaceW, isPill = true))
         if (periodVisible) {
-            bottom.add(KeyModel(id = "dot", label = ".", output = ".", kind = KeyKind.SYMBOL, weight = periodW, isModifier = true))
+            bottom.add(KeyModel(id = "dot", label = ".", output = ".", kind = KeyKind.SYMBOL, weight = periodW, isModifier = true, isPill = true))
         }
-        bottom.add(KeyModel(id = "return", label = returnLabel, output = "\n", kind = KeyKind.RETURN, weight = rightWeight, isModifier = true))
+        bottom.add(KeyModel(id = "return", label = returnLabel, output = "\n", kind = KeyKind.RETURN, weight = rightWeight, isModifier = true, isPill = true))
         rows.add(bottom)
 
         return rows

@@ -2,6 +2,7 @@ package com.aurelia.keyboard.ime
 
 import android.graphics.Color
 import android.graphics.PointF
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
@@ -36,12 +37,11 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * Patrick's Keyboard InputMethodService:
- * - Pure clean Gboard-style suggestion strip (ONLY suggestions, zero extra toolbar buttons)
- * - Toggleable suggestion strip visibility (hide/unhide)
- * - Full trigram/bigram prediction + auto-correct on Space
- * - Material You / System Adaptive theme support
- * - Smooth glide typing, spacebar trackpad cursor, and hide-until-Shift bottom symbols
+ * Patrick's Keyboard IME with:
+ * - Unclipped FrameLayout + KeyPopupOverlayView so Row 1 (q–p) popups float cleanly over the suggestion bar!
+ * - Floating Liquid Glass capsule suggestion bar matching reference Image 1
+ * - Adaptive Android 15 bottom nav-bar insets
+ * - Real bundled iOS 10 OGG SoundPool audio & crisp LRA haptics
  */
 class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.Listener {
 
@@ -57,10 +57,13 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private var activeEmojiCategory = 0
     private var currentSuggestions: List<String> = listOf("The", "I", "How")
 
-    private var rootContainer: LinearLayout? = null
+    private var overlayRoot: FrameLayout? = null
+    private var contentColumn: LinearLayout? = null
     private var stripContainer: LinearLayout? = null
+    private var stripPill: LinearLayout? = null
     private var emojiHost: FrameLayout? = null
     private var keyboardView: AureliaKeyboardView? = null
+    private var popupOverlay: KeyPopupOverlayView? = null
     private var bottomSpacer: View? = null
     private var detectedBottomInsetPx: Int = 0
     private var currentActionId: Int = EditorInfo.IME_ACTION_NONE
@@ -89,27 +92,54 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     override fun onCreateInputView(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        // Outer FrameLayout with clipChildren = false hosts BOTH keyboard & unclipped Row 1 popup overlay!
+        val frame = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
-        rootContainer = root
+        overlayRoot = frame
 
-        val strip = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        contentColumn = root
+
+        // Top headroom + floating Liquid Glass suggestion capsule (matches Image 1!)
+        val stripWrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(38f)
+                dp(52f)
             )
-            setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
+            setPadding(dp(10f), dp(8f), dp(10f), dp(6f))
         }
-        stripContainer = strip
-        root.addView(strip)
+        stripContainer = stripWrap
 
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+            setPadding(dp(3f), dp(3f), dp(3f), dp(3f))
+        }
+        stripPill = pill
+        stripWrap.addView(pill)
+        root.addView(stripWrap)
+
+        // Expandable Emoji panel (opens from bottom emoji key)
         val eHost = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -120,8 +150,10 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         emojiHost = eHost
         root.addView(eHost)
 
+        // Liquid Glass Keyboard Canvas (delegates popups to overlay so Row 1 NEVER clips!)
         val kb = AureliaKeyboardView(this).apply {
             listener = this@AureliaInputMethodService
+            useExternalPopupOverlay = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -130,6 +162,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         keyboardView = kb
         root.addView(kb)
 
+        // Adaptive bottom chin spacer clearing Android 15 nav bar / gesture pill / dismiss chevron
         val spacer = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -139,7 +172,19 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         bottomSpacer = spacer
         root.addView(spacer)
 
-        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+        frame.addView(root)
+
+        // Dedicated unclipped popup layer ABOVE strip + keyboard!
+        val overlay = KeyPopupOverlayView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        popupOverlay = overlay
+        frame.addView(overlay)
+
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { v, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
             val tappable = insets.getInsets(WindowInsetsCompat.Type.tappableElement())
             val mandatory = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())
@@ -152,12 +197,12 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
         refreshVisuals()
         updateSuggestions()
-        return root
+        return frame
     }
 
     override fun onWindowShown() {
         super.onWindowShown()
-        rootContainer?.let { root ->
+        overlayRoot?.let { root ->
             ViewCompat.requestApplyInsets(root)
             ViewCompat.getRootWindowInsets(root)?.let { insets ->
                 val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
@@ -176,6 +221,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         emojiOpen = false
         lastAutoOriginal = null
         lastAutoCorrected = null
+        popupOverlay?.hide(immediate = true)
         renderEmojiHost()
 
         currentActionId = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
@@ -191,7 +237,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         keyboardView?.setMode(KeyboardMode.ALPHA)
         applyAutoCapIfNeeded()
         refreshVisuals()
-        rootContainer?.let { ViewCompat.requestApplyInsets(it) }
+        overlayRoot?.let { ViewCompat.requestApplyInsets(it) }
         updateSuggestions()
     }
 
@@ -221,17 +267,40 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
     private fun syncNavigationBarStyle() {
         val win = window?.window ?: return
-        val root = rootContainer ?: return
+        val root = overlayRoot ?: return
         @Suppress("DEPRECATION")
         win.navigationBarColor = theme.trayBottom
         WindowInsetsControllerCompat(win, root).isAppearanceLightNavigationBars = theme.isLight
     }
 
     private fun refreshVisuals() {
-        rootContainer?.setBackgroundColor(theme.trayTop)
+        contentColumn?.setBackgroundColor(theme.trayTop)
+        popupOverlay?.setTheme(theme)
+        // Always keep suggestion strip space when strip is enabled; when hidden keep subtle 12dp top room for Row 1 popup!
         stripContainer?.apply {
-            setBackgroundColor(theme.stripBg)
-            visibility = if (settings.showSuggestionStrip) View.VISIBLE else View.GONE
+            setBackgroundColor(theme.trayTop)
+            if (settings.showSuggestionStrip) {
+                layoutParams = layoutParams.apply { height = dp(52f) }
+                stripPill?.visibility = View.VISIBLE
+            } else {
+                // Keep clean subtle top headroom so Row 1 popup still floats clearly!
+                layoutParams = layoutParams.apply { height = dp(10f) }
+                stripPill?.visibility = View.GONE
+            }
+        }
+        // Floating Liquid Glass capsule styling (exact Image 1!)
+        stripPill?.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                blendColor(theme.keyTop, if (theme.isLight) 0xFFFFFFFF.toInt() else 0xFFFFFFFF.toInt(), if (theme.isLight) 0.25f else 0.08f),
+                blendColor(theme.modTop, 0xFF000000.toInt(), if (theme.isLight) 0.02f else 0.12f)
+            )
+        ).apply {
+            cornerRadius = dp(999f).toFloat()
+            setStroke(
+                dp(1f),
+                if (theme.isLight) 0xCCFFFFFF.toInt() else 0x38FFFFFF
+            )
         }
         keyboardView?.applyConfig(theme, settings)
         updateBottomSpacer()
@@ -241,19 +310,12 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     private fun renderSuggestionStrip() {
-        val strip = stripContainer ?: return
-        strip.removeAllViews()
-        strip.visibility = if (settings.showSuggestionStrip) View.VISIBLE else View.GONE
+        val pill = stripPill ?: return
+        pill.removeAllViews()
         if (!settings.showSuggestionStrip) return
 
         val items = currentSuggestions.take(3)
         items.forEachIndexed { idx, word ->
-            if (idx > 0) {
-                strip.addView(View(this).apply {
-                    setBackgroundColor(theme.stripDivider)
-                    layoutParams = LinearLayout.LayoutParams(dp(1f), dp(18f))
-                })
-            }
             val isCenterPrimary = idx == 1 || items.size == 1
             val tv = TextView(this).apply {
                 text = word
@@ -266,16 +328,42 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                     Typeface.NORMAL
                 )
                 setTextColor(if (isCenterPrimary) theme.stripTextPrimary else theme.stripTextSecondary)
-                setBackgroundColor(Color.TRANSPARENT)
+                // Inner Liquid Glass active pill on center primary suggestion (exact Image 1!)
+                background = if (isCenterPrimary) {
+                    GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(
+                            blendColor(theme.keyTop, 0xFFFFFFFF.toInt(), if (theme.isLight) 0.5f else 0.18f),
+                            blendColor(theme.keyTop, 0xFFFFFFFF.toInt(), if (theme.isLight) 0.18f else 0.05f)
+                        )
+                    ).apply {
+                        cornerRadius = dp(999f).toFloat()
+                        setStroke(dp(0.8f), if (theme.isLight) 0xFFFFFFFF.toInt() else 0x42FFFFFF)
+                    }
+                } else null
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
-                    setMargins(dp(4f), 0, dp(4f), 0)
+                    setMargins(dp(2f), 0, dp(2f), 0)
                 }
-                setOnClickListener {
-                    commitSuggestion(word)
-                }
+                setOnClickListener { commitSuggestion(word) }
             }
-            strip.addView(tv)
+            pill.addView(tv)
         }
+    }
+
+    override fun onPopupShown(label: String, keyRect: RectF) {
+        val kb = keyboardView ?: return
+        val overlay = popupOverlay ?: return
+        val kbLoc = IntArray(2)
+        val ovLoc = IntArray(2)
+        kb.getLocationInWindow(kbLoc)
+        overlay.getLocationInWindow(ovLoc)
+        val offsetX = (kbLoc[0] - ovLoc[0]).toFloat()
+        val offsetY = (kbLoc[1] - ovLoc[1]).toFloat()
+        overlay.show(label, RectF(keyRect.left + offsetX, keyRect.top + offsetY, keyRect.right + offsetX, keyRect.bottom + offsetY))
+    }
+
+    override fun onPopupHidden(immediate: Boolean) {
+        popupOverlay?.hide(immediate)
     }
 
     private fun renderEmojiHost() {
@@ -288,13 +376,11 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         }
         host.visibility = View.VISIBLE
         keyboardView?.visibility = View.GONE
+        popupOverlay?.hide(immediate = true)
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(206f)
-            )
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(206f))
             setBackgroundColor(theme.trayBottom)
         }
 
@@ -314,8 +400,9 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                 setTextColor(if (selected) theme.stripTextPrimary else theme.stripTextSecondary)
                 setPadding(dp(6f), dp(5f), dp(6f), dp(5f))
                 background = if (selected) GradientDrawable().apply {
-                    cornerRadius = dp(10f).toFloat()
-                    setColor(theme.stripPillBg)
+                    cornerRadius = dp(999f).toFloat()
+                    setColor(theme.keyTop)
+                    setStroke(dp(1f), if (theme.isLight) 0xCCFFFFFF.toInt() else 0x33FFFFFF)
                 } else null
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener {
@@ -368,17 +455,16 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             setTextColor(theme.modText)
             setPadding(dp(18f), dp(6f), dp(18f), dp(6f))
             background = GradientDrawable().apply {
-                cornerRadius = dp(8f).toFloat()
+                cornerRadius = dp(999f).toFloat()
                 setColor(theme.modTop)
+                setStroke(dp(1f), if (theme.isLight) 0xCCFFFFFF.toInt() else 0x33FFFFFF)
             }
             setOnClickListener {
                 emojiOpen = false
                 renderEmojiHost()
             }
         })
-        footer.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-        })
+        footer.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
         footer.addView(TextView(this).apply {
             text = "⌫"
             gravity = Gravity.CENTER
@@ -386,8 +472,9 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             setTextColor(theme.modText)
             setPadding(dp(18f), dp(5f), dp(18f), dp(5f))
             background = GradientDrawable().apply {
-                cornerRadius = dp(8f).toFloat()
+                cornerRadius = dp(999f).toFloat()
                 setColor(theme.modTop)
+                setStroke(dp(1f), if (theme.isLight) 0xCCFFFFFF.toInt() else 0x33FFFFFF)
             }
             setOnClickListener { onBackspace() }
         })
@@ -399,10 +486,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
         val currentToken = extractCurrentWord(before)
-
-        if (currentToken.isNotEmpty()) {
-            ic.deleteSurroundingText(currentToken.length, 0)
-        }
+        if (currentToken.isNotEmpty()) ic.deleteSurroundingText(currentToken.length, 0)
         ic.commitText("$word ", 1)
         prefs.recordPersonalWord(word)
         lastCommittedSpaceFromSuggestion = true
@@ -458,7 +542,6 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         val ic = currentInputConnection ?: return
         lastCommittedSpaceFromSuggestion = false
 
-        // Gboard-style Undo Auto-Correct on immediate Backspace!
         val orig = lastAutoOriginal
         val corr = lastAutoCorrected
         if (orig != null && corr != null) {
@@ -477,11 +560,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         lastAutoCorrected = null
 
         val selected = ic.getSelectedText(0)
-        if (!selected.isNullOrEmpty()) {
-            ic.commitText("", 1)
-        } else {
-            ic.deleteSurroundingText(1, 0)
-        }
+        if (!selected.isNullOrEmpty()) ic.commitText("", 1) else ic.deleteSurroundingText(1, 0)
         applyAutoCapIfNeeded()
         updateSuggestions()
     }
@@ -544,11 +623,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         }
     }
 
-    override fun onGlideWord(
-        trail: List<PointF>,
-        keyCenters: Map<String, PointF>,
-        keyUnitWidth: Float
-    ) {
+    override fun onGlideWord(trail: List<PointF>, keyCenters: Map<String, PointF>, keyUnitWidth: Float) {
         val matches = glideEngine.matchGlide(trail, keyCenters, keyUnitWidth, prefs.getPersonalWords())
         if (matches.isEmpty()) return
         val ic = currentInputConnection ?: return
@@ -557,27 +632,19 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         val needLeadingSpace = before.isNotEmpty() && !before.last().isWhitespace()
         val formatted = if (keyboardView?.getShiftState() != ShiftState.OFF) {
             best.replaceFirstChar { it.uppercaseChar() }
-        } else {
-            best
-        }
+        } else best
         ic.commitText((if (needLeadingSpace) " " else "") + formatted + " ", 1)
         prefs.recordPersonalWord(best)
         lastCommittedSpaceFromSuggestion = true
         lastAutoOriginal = null
         lastAutoCorrected = null
-        if (keyboardView?.getShiftState() == ShiftState.ONCE) {
-            keyboardView?.setShiftState(ShiftState.OFF)
-        }
-        currentSuggestions = when (matches.size) {
-            3 -> listOf(matches[1], matches[0], matches[2])
-            else -> matches
-        }
+        if (keyboardView?.getShiftState() == ShiftState.ONCE) keyboardView?.setShiftState(ShiftState.OFF)
+        currentSuggestions = if (matches.size == 3) listOf(matches[1], matches[0], matches[2]) else matches
         renderSuggestionStrip()
         applyAutoCapIfNeeded()
     }
 
-    override fun onShiftChanged(state: ShiftState) {
-    }
+    override fun onShiftChanged(state: ShiftState) {}
 
     override fun onSpacebarDoubleTap() {
         val ic = currentInputConnection ?: return
@@ -601,9 +668,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         if (!settings.autoCapitalize) return
         if (keyboardView?.getShiftState() == ShiftState.LOCKED) return
         val before = currentInputConnection?.getTextBeforeCursor(32, 0)?.toString() ?: ""
-        val shouldCap = before.isEmpty() ||
-            before.endsWith("\n") ||
-            Regex("[.!?]\\s+$").containsMatchIn(before)
+        val shouldCap = before.isEmpty() || before.endsWith("\n") || Regex("[.!?]\\s+$").containsMatchIn(before)
         keyboardView?.setShiftState(if (shouldCap) ShiftState.ONCE else ShiftState.OFF)
     }
 
@@ -624,10 +689,16 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
     private fun extractCurrentWord(before: String): String {
         var idx = before.length - 1
-        while (idx >= 0 && (before[idx].isLetter() || before[idx] == '\'')) {
-            idx--
-        }
+        while (idx >= 0 && (before[idx].isLetter() || before[idx] == '\'')) idx--
         return before.substring(idx + 1)
+    }
+
+    private fun blendColor(c1: Int, c2: Int, t: Float): Int {
+        val inv = 1f - t
+        val r = (((c1 shr 16) and 0xFF) * inv + ((c2 shr 16) and 0xFF) * t).toInt()
+        val g = (((c1 shr 8) and 0xFF) * inv + ((c2 shr 8) and 0xFF) * t).toInt()
+        val b = ((c1 and 0xFF) * inv + (c2 and 0xFF) * t).toInt()
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     override fun onDestroy() {

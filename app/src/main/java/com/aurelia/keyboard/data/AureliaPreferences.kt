@@ -24,6 +24,7 @@ data class AureliaSettings(
     val bottomOffsetDp: Float = 0f,
     val hapticLevel: HapticLevel = HapticLevel.CRISP,
     val keySoundEnabled: Boolean = true, // Single authentic iPhone Tock sound
+    val keySoundVolume: Float = 0.85f,
     val showNumberRow: Boolean = false,
     val showSuggestionStrip: Boolean = true,
     // Independent bottom-row symbol key controls (matches reference: 123 · emoji · space · return)
@@ -79,6 +80,7 @@ class AureliaPreferences(context: Context) {
             .putFloat(KEY_BOTTOM_OFFSET, next.bottomOffsetDp.coerceIn(0f, 36f))
             .putString(KEY_HAPTIC, next.hapticLevel.id)
             .putBoolean(KEY_SOUND_ENABLED, next.keySoundEnabled)
+            .putFloat(KEY_SOUND_VOLUME, next.keySoundVolume.coerceIn(0.05f, 1.0f))
             .putBoolean(KEY_NUMBER_ROW, next.showNumberRow)
             .putBoolean(KEY_SHOW_STRIP, next.showSuggestionStrip)
             .putBoolean(KEY_SHOW_COMMA, next.showCommaKey)
@@ -163,6 +165,12 @@ class AureliaPreferences(context: Context) {
         prefs.edit().putStringSet(KEY_USER_BIGRAMS, trimmed).apply()
     }
 
+    fun getLastSeenVersionCode(): Int = prefs.getInt(KEY_LAST_SEEN_VERSION, 0)
+
+    fun setLastSeenVersionCode(code: Int) {
+        prefs.edit().putInt(KEY_LAST_SEEN_VERSION, code).apply()
+    }
+
     private fun loadSettings(): AureliaSettings {
         return AureliaSettings(
             themeId = prefs.getString(KEY_THEME_ID, "system_adaptive") ?: "system_adaptive",
@@ -171,6 +179,7 @@ class AureliaPreferences(context: Context) {
             bottomOffsetDp = prefs.getFloat(KEY_BOTTOM_OFFSET, 0f).coerceIn(0f, 36f),
             hapticLevel = HapticLevel.fromId(prefs.getString(KEY_HAPTIC, HapticLevel.CRISP.id)),
             keySoundEnabled = prefs.getBoolean(KEY_SOUND_ENABLED, true),
+            keySoundVolume = prefs.getFloat(KEY_SOUND_VOLUME, 0.85f).coerceIn(0.05f, 1.0f),
             showNumberRow = prefs.getBoolean(KEY_NUMBER_ROW, false),
             showSuggestionStrip = prefs.getBoolean(KEY_SHOW_STRIP, true),
             showCommaKey = prefs.getBoolean(KEY_SHOW_COMMA, false),
@@ -195,6 +204,7 @@ class AureliaPreferences(context: Context) {
         private const val KEY_BOTTOM_OFFSET = "bottom_offset_dp"
         private const val KEY_HAPTIC = "haptic_level"
         private const val KEY_SOUND_ENABLED = "iphone_sound_enabled"
+        private const val KEY_SOUND_VOLUME = "key_sound_volume"
         private const val KEY_NUMBER_ROW = "show_number_row"
         private const val KEY_SHOW_STRIP = "show_suggestion_strip"
         private const val KEY_SHOW_COMMA = "show_comma_key"
@@ -211,6 +221,7 @@ class AureliaPreferences(context: Context) {
         private const val KEY_PREDICTIONS = "smart_predictions"
         private const val KEY_PERSONAL_WORDS = "personal_words"
         private const val KEY_USER_BIGRAMS = "user_bigrams"
+        private const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
 
         @Volatile
         private var instance: AureliaPreferences? = null

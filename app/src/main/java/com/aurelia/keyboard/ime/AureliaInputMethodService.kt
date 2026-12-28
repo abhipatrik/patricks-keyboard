@@ -371,7 +371,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                 setOnClickListener {
                     currentInputConnection?.commitText(emoji, 1)
                     keyboardView?.let { v ->
-                        tactile.perform(v, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, settings.keySoundEnabled)
+                        tactile.perform(v, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, settings.keySoundEnabled, settings.keySoundVolume)
                     }
                 }
             })
@@ -448,7 +448,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         lastAutoOriginal = null
         lastAutoCorrected = null
         keyboardView?.let { v ->
-            tactile.perform(v, TactileFeedbackEngine.EventKind.SUGGESTION, settings.hapticLevel, settings.keySoundEnabled)
+            tactile.perform(v, TactileFeedbackEngine.EventKind.SUGGESTION, settings.hapticLevel, settings.keySoundEnabled, settings.keySoundVolume)
         }
         applyAutoCapIfNeeded()
         updateSuggestions()
@@ -650,7 +650,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
     override fun onTactileEvent(kind: TactileFeedbackEngine.EventKind) {
         val view = keyboardView ?: return
-        tactile.perform(view, kind, settings.hapticLevel, settings.keySoundEnabled)
+        tactile.perform(view, kind, settings.hapticLevel, settings.keySoundEnabled, settings.keySoundVolume)
     }
 
     private fun applyAutoCapIfNeeded() {

@@ -64,23 +64,26 @@ class TactileFeedbackEngine(context: Context) {
         view: View,
         kind: EventKind,
         hapticLevel: HapticLevel,
-        soundEnabled: Boolean
+        soundEnabled: Boolean,
+        soundVolume: Float = 0.85f
     ) {
         triggerHaptic(view, kind, hapticLevel)
         if (soundEnabled && kind != EventKind.TICK) {
-            playIosSound(kind)
+            playIosSound(kind, soundVolume)
         }
     }
 
-    private fun playIosSound(kind: EventKind) {
+    private fun playIosSound(kind: EventKind, soundVolume: Float) {
         val sid = soundIds[kind] ?: return
         if (sid == 0 || sid !in loadedIds) return
-        val vol = when (kind) {
-            EventKind.SPACE -> 0.92f
-            EventKind.RETURN, EventKind.BACKSPACE -> 0.88f
-            EventKind.MODIFIER, EventKind.SUGGESTION -> 0.78f
-            else -> 0.85f
+        val base = when (kind) {
+            EventKind.SPACE -> 1.0f
+            EventKind.RETURN, EventKind.BACKSPACE -> 0.96f
+            EventKind.MODIFIER, EventKind.SUGGESTION -> 0.86f
+            else -> 0.92f
         }
+        val vol = (base * soundVolume.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+        if (vol <= 0.01f) return
         soundPool.play(sid, vol, vol, 1, 0, 1.0f)
     }
 

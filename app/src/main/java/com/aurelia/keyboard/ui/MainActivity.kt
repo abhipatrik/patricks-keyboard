@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -132,6 +133,7 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
     var selectedCategory by remember { mutableStateOf(activeTheme.category) }
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var showWhatsNewDialog by remember { mutableStateOf(false) }
 
     fun startUpdateDownload(info: UpdateInfo) {
         coroutineScope.launch {
@@ -162,6 +164,8 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
         updateState = result
         if (result is UpdateState.Available) {
             showUpdateDialog = true
+        } else if (prefs.getLastSeenVersionCode() < BuildConfig.VERSION_CODE) {
+            showWhatsNewDialog = true
         }
     }
 
@@ -459,8 +463,53 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
             ) { enabled ->
                 prefs.update { it.copy(keySoundEnabled = enabled) }
                 if (enabled) {
-                    tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, true)
+                    tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, true, settings.keySoundVolume)
                 }
+            }
+            RowDivider(cardBorder)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        text = "Key Sound Volume",
+                        color = if (settings.keySoundEnabled) primaryText else mutedText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = if (settings.keySoundEnabled) "${(settings.keySoundVolume * 100).roundToInt()}%" else "Muted",
+                        color = if (settings.keySoundEnabled) accent else mutedText,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Slider(
+                    value = settings.keySoundVolume,
+                    onValueChange = { v -> prefs.update { it.copy(keySoundVolume = v) } },
+                    onValueChangeFinished = {
+                        if (settings.keySoundEnabled) {
+                            tactile.perform(
+                                hostView,
+                                TactileFeedbackEngine.EventKind.KEY,
+                                HapticLevel.OFF,
+                                true,
+                                settings.keySoundVolume
+                            )
+                        }
+                    },
+                    enabled = settings.keySoundEnabled,
+                    valueRange = 0.05f..1.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accent,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = cardBorder,
+                        disabledThumbColor = mutedText.copy(alpha = 0.5f),
+                        disabledActiveTrackColor = mutedText.copy(alpha = 0.35f)
+                    )
+                )
             }
         }
 
@@ -741,13 +790,61 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
             }
 
             val current = updateState
-            if (current is UpdateState.Available && current.info.changelog.isNotBlank()) {
-                Text(
-                    text = current.info.changelog,
-                    color = mutedText,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp
-                )
+            val cardNoteTitle = when (current) {
+                is UpdateState.Available -> "WHAT'S NEW IN v${current.info.versionName}"
+                is UpdateState.Downloading -> "WHAT'S NEW IN v${current.info.versionName}"
+                is UpdateState.ReadyToInstall -> "WHAT'S NEW IN v${current.info.versionName}"
+                is UpdateState.NeedsInstallPermission -> "WHAT'S NEW IN v${current.info.versionName}"
+                else -> "WHAT'S NEW IN v${BuildConfig.VERSION_NAME}"
+            }
+            val cardNoteBody = when (current) {
+                is UpdateState.Available -> current.info.changelog
+                is UpdateState.Downloading -> current.info.changelog
+                is UpdateState.ReadyToInstall -> current.info.changelog
+                is UpdateState.NeedsInstallPermission -> current.info.changelog
+                else -> AppUpdateManager.currentVersionNote().highlights.joinToString("\n") { "• $it" }
+            }
+            if (cardNoteBody.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(bgColor)
+                        .border(1.dp, cardBorder, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = cardNoteTitle,
+                                color = mutedText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.1.sp
+                            )
+                            Text(
+                                text = "History",
+                                color = accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showWhatsNewDialog = true }
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                        Text(
+                            text = cardNoteBody,
+                            color = primaryText,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
             }
             if (current is UpdateState.Downloading) {
                 if (current.progress >= 0) {
@@ -837,35 +934,41 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                     }
                 }
 
-                when (val st = updateState) {
-                    is UpdateState.Available -> {
-                        if (st.info.changelog.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(bgColor)
-                                    .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
-                                    .padding(12.dp)
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "WHAT'S NEW",
-                                        color = mutedText,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = 1.2.sp
-                                    )
-                                    Text(
-                                        text = st.info.changelog,
-                                        color = primaryText,
-                                        fontSize = 12.5.sp,
-                                        lineHeight = 18.sp
-                                    )
-                                }
-                            }
+                val popupChangelog = when (val st = updateState) {
+                    is UpdateState.Available -> st.info.changelog
+                    is UpdateState.Downloading -> st.info.changelog
+                    is UpdateState.ReadyToInstall -> st.info.changelog
+                    is UpdateState.NeedsInstallPermission -> st.info.changelog
+                    else -> ""
+                }
+                if (popupChangelog.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(bgColor)
+                            .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "WHAT'S NEW",
+                                color = mutedText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp
+                            )
+                            Text(
+                                text = popupChangelog,
+                                color = primaryText,
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp
+                            )
                         }
                     }
+                }
+
+                when (val st = updateState) {
                     is UpdateState.Downloading -> {
                         val sub = if (st.progress >= 0) {
                             val dlMb = String.format("%.2f", st.downloadedBytes / (1024f * 1024f))
@@ -954,6 +1057,140 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                             Text(ctaLabel, color = activeTheme.accentText.toComposeColor(), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    if (showWhatsNewDialog) {
+        val dismissWhatsNew = {
+            prefs.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
+            showWhatsNewDialog = false
+        }
+        Dialog(onDismissRequest = dismissWhatsNew) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(cardColor)
+                    .border(1.dp, cardBorder, RoundedCornerShape(22.dp))
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.14f))
+                            .border(1.dp, accent.copy(alpha = 0.35f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "What's New",
+                            color = primaryText,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Patrick's Keyboard v${BuildConfig.VERSION_NAME}",
+                            color = accent,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AppUpdateManager.RECENT_RELEASE_NOTES.forEach { note ->
+                        val isCurrent = note.versionCode == BuildConfig.VERSION_CODE
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(bgColor)
+                                .border(
+                                    1.dp,
+                                    if (isCurrent) accent.copy(alpha = 0.45f) else cardBorder,
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .padding(12.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "v${note.versionName} · ${note.title}",
+                                        color = primaryText,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                    )
+                                    if (isCurrent) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(accent.copy(alpha = 0.16f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "NEW",
+                                                color = accent,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.8.sp
+                                            )
+                                        }
+                                    }
+                                }
+                                note.highlights.forEach { line ->
+                                    Text(
+                                        text = "• $line",
+                                        color = mutedText,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.5.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(accent)
+                        .clickable { dismissWhatsNew() }
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Got it",
+                        color = activeTheme.accentText.toComposeColor(),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }

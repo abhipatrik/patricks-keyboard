@@ -22,6 +22,13 @@ data class UpdateInfo(
     val changelog: String
 )
 
+data class ReleaseNote(
+    val versionCode: Int,
+    val versionName: String,
+    val title: String,
+    val highlights: List<String>
+)
+
 sealed class UpdateState {
     data object Idle : UpdateState()
     data object Checking : UpdateState()
@@ -42,6 +49,97 @@ object AppUpdateManager {
 
     private const val VERSION_JSON_URL =
         "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/main/version.json"
+
+    val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
+        ReleaseNote(
+            versionCode = 19,
+            versionName = "1.0.18",
+            title = "What's New History & Sound Volume Control",
+            highlights = listOf(
+                "Shows an automatic 'What's New' popup right after updating to a new version",
+                "Keeps full changelog visible during download & install in the update popup",
+                "Added a dedicated 'History' release notes viewer inside APP UPDATES",
+                "Added Key Sound Volume slider (5%–100%) with live iOS 10 preview tap"
+            )
+        ),
+        ReleaseNote(
+            versionCode = 18,
+            versionName = "1.0.17",
+            title = "5-Layer Gboard Engine & 935K Dictionary",
+            highlights = listOf(
+                "5-Layer prediction engine with adaptive on-device user bigram learning",
+                "30,053 real Google Web + Hinglish bigrams & 323 mined trigrams",
+                "Phonetic, consonant-skeleton, repeat-char, split-space & 2-error spatial typo recovery",
+                "Expanded offline lexicon to 935,717 real words (586K English + 354K Hinglish)"
+            )
+        ),
+        ReleaseNote(
+            versionCode = 17,
+            versionName = "1.0.16",
+            title = "20x Dictionary Expansion",
+            highlights = listOf(
+                "Expanded offline English + Hinglish dictionary to 560,005 real words",
+                "Zero-lag two-tier background packed binary index (~8.7MB RAM)"
+            )
+        ),
+        ReleaseNote(
+            versionCode = 16,
+            versionName = "1.0.15",
+            title = "Startup Update Notification Popup",
+            highlights = listOf(
+                "Automatic 'New Update Available' popup dialog on app launch",
+                "Live download progress bar with Update Now / Install / Allow / Later buttons"
+            )
+        ),
+        ReleaseNote(
+            versionCode = 15,
+            versionName = "1.0.14",
+            title = "Rounded Top Corners",
+            highlights = listOf(
+                "Smooth 24dp rounded top-left & top-right corners on the keyboard panel",
+                "Transparent outer corners with bottom edge flush above the navigation bar"
+            )
+        ),
+        ReleaseNote(
+            versionCode = 14,
+            versionName = "1.0.13",
+            title = "Corner Softness Fix",
+            highlights = listOf(
+                "Removed hard clamp so Corner Softness works smoothly from 0dp square to 22dp pill"
+            )
+        ),
+        ReleaseNote(
+            versionCode = 13,
+            versionName = "1.0.12",
+            title = "Real Dictionary & SHARK2 Glide Typing",
+            highlights = listOf(
+                "Bundled 27K English + Hinglish dictionary & bigrams offline",
+                "SHARK2-style Location + Shape + proportional Waypoint glide decoder",
+                "Historical swipe sampling & tap-to-replace alternate glide word"
+            )
+        ),
+        ReleaseNote(
+            versionCode = 12,
+            versionName = "1.0.11",
+            title = "Compact Enter Icon Key",
+            highlights = listOf(
+                "Shrank Return key to Backspace width & replaced text with a clean ↵ icon"
+            )
+        ),
+        ReleaseNote(
+            versionCode = 11,
+            versionName = "1.0.10",
+            title = "Full-Width zxcvbnm Row",
+            highlights = listOf(
+                "Fixed side blank margin on shift + zxcvbnm + backspace row"
+            )
+        )
+    )
+
+    fun currentVersionNote(): ReleaseNote {
+        return RECENT_RELEASE_NOTES.firstOrNull { it.versionCode == BuildConfig.VERSION_CODE }
+            ?: RECENT_RELEASE_NOTES.first()
+    }
 
     suspend fun checkForUpdate(): UpdateState = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null

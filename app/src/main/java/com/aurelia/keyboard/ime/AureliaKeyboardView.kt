@@ -41,8 +41,6 @@ class AureliaKeyboardView(context: Context) : View(context) {
         fun onShiftChanged(state: ShiftState)
         fun onSpacebarDoubleTap()
         fun onTactileEvent(kind: TactileFeedbackEngine.EventKind)
-        fun onPopupShown(label: String, keyRect: RectF) {}
-        fun onPopupHidden(immediate: Boolean) {}
     }
 
     var listener: Listener? = null
@@ -61,7 +59,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
     private val pressProgress = mutableMapOf<String, Float>()
     private var lastFrameTime = 0L
 
-    // Per-pointer FIFO fast-typing tracker
+    // Per-pointer FIFO fast-typing tracker (fixes swapped/wrong/dropped taps!)
     private val pointerKeys = LinkedHashMap<Int, KeyModel>()
     private val committedPointers = HashSet<Int>()
     private var primaryPointerId = -1
@@ -70,7 +68,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
     private var lastTapSpaceTime = 0L
     private var lastTapShiftTime = 0L
 
-    // Popup state (forwarded to unclipped KeyPopupOverlayView so Row 1 NEVER clips!)
+    // Popup state (with guaranteed auto-hide failsafe)
     private var popupKey: KeyModel? = null
     private var popupAlpha = 0f
 
@@ -91,7 +89,6 @@ class AureliaKeyboardView(context: Context) : View(context) {
     private val popupDismissRunnable = Runnable {
         popupKey = null
         popupAlpha = 0f
-        listener?.onPopupHidden(false)
         invalidate()
     }
 
@@ -102,7 +99,6 @@ class AureliaKeyboardView(context: Context) : View(context) {
             trackpadLastX = downX
             trackpadAccumulator = 0f
             popupKey = null
-            listener?.onPopupHidden(true)
             listener?.onTactileEvent(TactileFeedbackEngine.EventKind.TICK)
             invalidate()
         }
@@ -129,8 +125,6 @@ class AureliaKeyboardView(context: Context) : View(context) {
 
     private val trayPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val keyFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val glassRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val keyShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
@@ -333,31 +327,29 @@ class AureliaKeyboardView(context: Context) : View(context) {
             }
         }
 
-        // 5. Internal fallback popup only if host isn't using KeyPopupOverlayView
-        if (!useExternalPopupOverlay) {
-            val pKey = popupKey
-            if (pKey != null && !isTrackpadActive && !isGliding && settings.showKeyPopup &&
-                (pKey.kind == KeyKind.LETTER || pKey.kind == KeyKind.SYMBOL || pKey.kind == KeyKind.NUMBER)
-            ) {
-                val stillHolding = pointerKeys.values.any { it.id == pKey.id }
-                if (!stillHolding) {
-                    popupAlpha -= dt * 12f
-                    if (popupAlpha <= 0.02f) {
-                        popupAlpha = 0f
-                        popupKey = null
-                    } else {
-                        needsNextFrame = true
-                        canvas.saveLayerAlpha(null, (popupAlpha * 255).toInt().coerceIn(0, 255))
-                        drawFlatPopup(canvas, pKey)
-                        canvas.restore()
-                    }
+        // 5. Flat auto-hiding key press popup
+        val pKey = popupKey
+        if (pKey != null && !isTrackpadActive && !isGliding && settings.showKeyPopup &&
+            (pKey.kind == KeyKind.LETTER || pKey.kind == KeyKind.SYMBOL || pKey.kind == KeyKind.NUMBER)
+        ) {
+            val stillHolding = pointerKeys.values.any { it.id == pKey.id }
+            if (!stillHolding) {
+                popupAlpha -= dt * 12f
+                if (popupAlpha <= 0.02f) {
+                    popupAlpha = 0f
+                    popupKey = null
                 } else {
-                    popupAlpha = 1f
+                    needsNextFrame = true
+                    canvas.saveLayerAlpha(null, (popupAlpha * 255).toInt().coerceIn(0, 255))
                     drawFlatPopup(canvas, pKey)
+                    canvas.restore()
                 }
             } else {
-                popupAlpha = 0f
+                popupAlpha = 1f
+                drawFlatPopup(canvas, pKey)
             }
+        } else {
+            popupAlpha = 0f
         }
 
         if (needsNextFrame) {
@@ -367,76 +359,28 @@ class AureliaKeyboardView(context: Context) : View(context) {
         }
     }
 
-    var useExternalPopupOverlay: Boolean = false
-
     private fun drawKeycap(canvas: Canvas, key: KeyModel, press: Float, baseRadius: Float) {
         val r = tempRect
-        val inset = dp(0.9f) * press
+        val inset = dp(0.85f) * press
         r.set(
             key.drawRect.left + inset,
             key.drawRect.top + inset * 0.55f,
             key.drawRect.right - inset,
             key.drawRect.bottom - inset * 0.55f
         )
-        // Exact Image 1: full capsule pill on bottom row (123, emoji, space, return),
-        // sleek soft squircle on letter/modifier rows!
-        val radius = if (key.isPill) {
-            r.height() * 0.5f
-        } else {
-            min(max(baseRadius, dp(8.5f)), r.height() * 0.30f)
-        }
+        val radius = min(max(baseRadius, dp(7.5f)), r.height() * 0.28f)
         val isReturn = key.kind == KeyKind.RETURN
         val isShiftActive = key.kind == KeyKind.SHIFT && shiftState != ShiftState.OFF
 
-        // Subtle diffused shadow under Liquid Glass pill (matches Images 1, 2, 3, 4)
-        keyShadowPaint.color = if (theme.isLight) 0x160F172A else 0x38000000
-        canvas.drawRoundRect(
-            RectF(r.left, r.top + dp(1.5f), r.right, r.bottom + dp(1.8f)),
-            radius, radius, keyShadowPaint
-        )
-
-        // Luminous Liquid Glass fill (subtle vertical frosted gradient)
-        val baseFill = when {
-            isReturn -> if (press > 0.35f) blendColor(theme.accentStart, theme.keyTop, 0.25f) else blendColor(theme.accentStart, theme.keyTop, 0.08f)
+        val fillColor = when {
+            isReturn -> if (press > 0.35f) blendColor(theme.accentStart, 0xFF000000.toInt(), 0.16f) else theme.accentStart
             isShiftActive -> theme.modActiveTop
             key.isModifier -> if (press > 0.35f) theme.modPressedTop else theme.modTop
             else -> if (press > 0.35f) theme.keyPressedTop else theme.keyTop
         }
-        val topTint = if (theme.isLight) {
-            blendColor(baseFill, 0xFFFFFFFF.toInt(), if (isReturn) 0.24f else 0.36f)
-        } else {
-            blendColor(baseFill, 0xFFFFFFFF.toInt(), if (isReturn) 0.22f else 0.14f)
-        }
-        val botTint = if (theme.isLight) {
-            blendColor(baseFill, 0xFF000000.toInt(), if (isReturn) 0.06f else 0.03f)
-        } else {
-            blendColor(baseFill, 0xFF000000.toInt(), 0.08f)
-        }
-        keyFillPaint.shader = android.graphics.LinearGradient(
-            0f, r.top, 0f, r.bottom, topTint, botTint, android.graphics.Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(r, radius, radius, keyFillPaint)
 
-        // Signature Liquid Glass optical rim stroke (bright top catchlight + subtle edge + bright bottom bounce)
-        glassRimPaint.strokeWidth = dp(if (key.isPill) 1.0f else 0.8f)
-        val rimTop = when {
-            isReturn -> if (theme.isLight) 0xCCFFFFFF.toInt() else 0x88FFFFFF.toInt()
-            theme.isLight -> 0xEEFFFFFF.toInt()
-            else -> 0x52FFFFFF
-        }
-        val rimMid = if (theme.isLight) 0x22000000 else 0x16FFFFFF
-        val rimBot = when {
-            isReturn -> if (theme.isLight) 0x99FFFFFF.toInt() else 0x55FFFFFF
-            theme.isLight -> 0xB8FFFFFF.toInt()
-            else -> 0x38FFFFFF
-        }
-        glassRimPaint.shader = android.graphics.LinearGradient(
-            0f, r.top, 0f, r.bottom,
-            intArrayOf(rimTop, rimMid, rimBot),
-            floatArrayOf(0f, 0.52f, 1f),
-            android.graphics.Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(r, radius, radius, glassRimPaint)
+        keyFillPaint.color = fillColor
+        canvas.drawRoundRect(r, radius, radius, keyFillPaint)
 
         val glyphAlpha = if (isTrackpadActive && key.kind != KeyKind.SPACE) {
             ((1f - trackpadFade * 0.85f) * 255).toInt().coerceIn(30, 255)
@@ -451,21 +395,21 @@ class AureliaKeyboardView(context: Context) : View(context) {
             KeyKind.BACKSPACE -> drawBackspaceIcon(canvas, cx, cy, glyphAlpha)
             KeyKind.EMOJI -> drawEmojiIcon(canvas, cx, cy, glyphAlpha)
             KeyKind.SPACE -> {
-                modTextPaint.textSize = dp(12.2f)
-                modTextPaint.letterSpacing = 0.02f
-                modTextPaint.color = (theme.keyText and 0x00FFFFFF) or ((if (isTrackpadActive) 245 else 195) shl 24)
+                modTextPaint.textSize = dp(11.6f)
+                modTextPaint.letterSpacing = 0.04f
+                modTextPaint.color = (theme.keyHintText and 0x00FFFFFF) or ((if (isTrackpadActive) 235 else 175) shl 24)
                 val fm = modTextPaint.fontMetrics
                 canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
                 modTextPaint.letterSpacing = 0f
             }
             KeyKind.RETURN -> {
-                modTextPaint.textSize = dp(13.5f)
+                modTextPaint.textSize = dp(13.2f)
                 modTextPaint.color = theme.accentText
                 val fm = modTextPaint.fontMetrics
                 canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
             }
             KeyKind.MODE_SWITCH -> {
-                modTextPaint.textSize = dp(13.0f)
+                modTextPaint.textSize = dp(12.6f)
                 modTextPaint.color = (theme.modText and 0x00FFFFFF) or (glyphAlpha shl 24)
                 val fm = modTextPaint.fontMetrics
                 canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
@@ -606,7 +550,6 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 handler.removeCallbacks(spaceTrackpadRunnable)
                 handler.removeCallbacks(backspaceRepeatRunnable)
                 handler.removeCallbacks(popupDismissRunnable)
-                showPopupForKey(key)
                 handler.postDelayed(popupDismissRunnable, 420L)
 
                 fireFeedbackFor(key)
@@ -632,6 +575,9 @@ class AureliaKeyboardView(context: Context) : View(context) {
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
+                // CRITICAL FAST-TYPING FIX:
+                // Commit all earlier uncommitted pointers FIRST in strict FIFO order
+                // so rapid two-thumb typing NEVER swaps or drops letters!
                 handler.removeCallbacks(spaceTrackpadRunnable)
                 handler.removeCallbacks(popupDismissRunnable)
                 isGliding = false
@@ -653,7 +599,6 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 pointerKeys[pid] = key
                 primaryPointerId = pid
                 popupKey = key
-                showPopupForKey(key)
                 fireFeedbackFor(key)
 
                 if (key.kind == KeyKind.BACKSPACE) {
@@ -685,13 +630,13 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     return true
                 }
 
+                // Spacebar horizontal slide activates cursor trackpad (single pointer only)
                 if (event.pointerCount == 1 && activeKey.kind == KeyKind.SPACE &&
                     settings.enableSpaceTrackpad && !committedPointers.contains(primaryPointerId) &&
                     abs(x - downX) > dp(18f)
                 ) {
                     handler.removeCallbacks(spaceTrackpadRunnable)
                     popupKey = null
-                    listener?.onPopupHidden(true)
                     isTrackpadActive = true
                     trackpadLastX = x
                     trackpadAccumulator = 0f
@@ -700,6 +645,8 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     return true
                 }
 
+                // Smart Glide Guard: ONLY enter glide for single finger moving clearly (>34dp)
+                // across onto a DIFFERENT letter key (prevents accidental fast-typing misfires!)
                 if (settings.enableGlideTyping &&
                     event.pointerCount == 1 &&
                     activeKey.kind == KeyKind.LETTER &&
@@ -716,7 +663,6 @@ class AureliaKeyboardView(context: Context) : View(context) {
                             handler.removeCallbacks(popupDismissRunnable)
                             isGliding = true
                             popupKey = null
-                            listener?.onPopupHidden(true)
                             glideTrail.add(TrailPoint(x, y, SystemClock.uptimeMillis()))
                             invalidate()
                             return true
@@ -738,7 +684,6 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     handler.removeCallbacks(backspaceRepeatRunnable)
                     popupKey = null
                     popupAlpha = 0f
-                    listener?.onPopupHidden(false)
                 }
                 invalidate()
                 return true
@@ -778,25 +723,14 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL || wasGliding || wasTrackpad) {
                     popupKey = null
                     popupAlpha = 0f
-                    listener?.onPopupHidden(true)
                 } else {
-                    listener?.onPopupHidden(false)
-                    handler.postDelayed(popupDismissRunnable, 95L)
+                    handler.postDelayed(popupDismissRunnable, 90L)
                 }
                 invalidate()
                 return true
             }
         }
         return super.onTouchEvent(event)
-    }
-
-    private fun showPopupForKey(key: KeyModel) {
-        if (!settings.showKeyPopup) return
-        if (key.kind == KeyKind.LETTER || key.kind == KeyKind.SYMBOL || key.kind == KeyKind.NUMBER) {
-            listener?.onPopupShown(key.label, RectF(key.drawRect))
-        } else {
-            listener?.onPopupHidden(true)
-        }
     }
 
     private fun fireFeedbackFor(key: KeyModel) {

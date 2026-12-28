@@ -26,10 +26,10 @@ data class AureliaSettings(
     val keySoundEnabled: Boolean = true, // Single authentic iPhone Tock sound
     val showNumberRow: Boolean = false,
     val showSuggestionStrip: Boolean = true,
-    // Independent bottom-row symbol key controls (defaults match 1st image: 123, emoji, space, return)
-    val showCommaKey: Boolean = false,
+    // Independent bottom-row symbol key controls
+    val showCommaKey: Boolean = true,
     val showEmojiKey: Boolean = true,
-    val showPeriodKey: Boolean = false,
+    val showPeriodKey: Boolean = true,
     val revealHiddenOnShift: Boolean = true,
     val showKeyPopup: Boolean = true,
     val enableGlideTyping: Boolean = true,
@@ -119,9 +119,9 @@ class AureliaPreferences(context: Context) {
             keySoundEnabled = prefs.getBoolean(KEY_SOUND_ENABLED, true),
             showNumberRow = prefs.getBoolean(KEY_NUMBER_ROW, false),
             showSuggestionStrip = prefs.getBoolean(KEY_SHOW_STRIP, true),
-            showCommaKey = prefs.getBoolean(KEY_SHOW_COMMA, false),
+            showCommaKey = prefs.getBoolean(KEY_SHOW_COMMA, true),
             showEmojiKey = prefs.getBoolean(KEY_SHOW_EMOJI, true),
-            showPeriodKey = prefs.getBoolean(KEY_SHOW_PERIOD, false),
+            showPeriodKey = prefs.getBoolean(KEY_SHOW_PERIOD, true),
             revealHiddenOnShift = prefs.getBoolean(KEY_REVEAL_ON_SHIFT, true),
             showKeyPopup = prefs.getBoolean(KEY_POPUP, true),
             enableGlideTyping = prefs.getBoolean(KEY_GLIDE, true),

@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "1.0.6",
+  "versionCode": 8,
+  "versionName": "1.0.7",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Reverted app UI theme back to the clean Flat Minimal Studio look\n• Kept keyboard bottom-pinned fix (no floating at top)\n• Kept unclipped Row 1 floating key popups in Live Preview & IME"
+  "changelog": "• Full UI engine reverted to v1.0.3 (Flat Minimal Studio app + classic flat keyboard)\n• Removed Liquid Glass rims, capsule strip & KeyPopupOverlayView\n• Kept Command keycap icon, real iOS 10 sounds, Gboard predictions & OTA updater"
 }

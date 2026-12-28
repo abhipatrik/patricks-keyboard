@@ -2,12 +2,9 @@ package com.aurelia.keyboard.ui
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.RectF
 import android.os.Bundle
 import android.provider.Settings
-import android.view.Gravity
 import android.view.inputmethod.InputMethodManager
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -80,8 +77,6 @@ import com.aurelia.keyboard.BuildConfig
 import com.aurelia.keyboard.data.AureliaPreferences
 import com.aurelia.keyboard.data.HapticLevel
 import com.aurelia.keyboard.ime.AureliaKeyboardView
-import com.aurelia.keyboard.ime.KeyPopupOverlayView
-import com.aurelia.keyboard.ime.ShiftState
 import com.aurelia.keyboard.ime.TactileFeedbackEngine
 import com.aurelia.keyboard.theme.AureliaThemeSpec
 import com.aurelia.keyboard.theme.AureliaThemes
@@ -309,77 +304,16 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(activeTheme.trayTop.toComposeColor())
                 .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
         ) {
             AndroidView(
                 factory = { ctx ->
-                    val topMargin = (36 * ctx.resources.displayMetrics.density).toInt()
-                    val frame = object : FrameLayout(ctx) {
-                        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                            val kbChild = if (childCount > 0) getChildAt(0) else null
-                            if (kbChild == null) {
-                                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-                                return
-                            }
-                            val wSpec = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY)
-                            kbChild.measure(wSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-                            val w = kbChild.measuredWidth
-                            val h = kbChild.measuredHeight + topMargin
-                            setMeasuredDimension(w, h)
-                            if (childCount > 1) {
-                                getChildAt(1).measure(
-                                    MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-                                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
-                                )
-                            }
-                        }
-                    }.apply {
-                        clipChildren = false
-                        clipToPadding = false
-                    }
-                    val overlay = KeyPopupOverlayView(ctx)
-                    val kb = AureliaKeyboardView(ctx).apply {
-                        useExternalPopupOverlay = true
+                    AureliaKeyboardView(ctx).apply {
                         applyConfig(activeTheme, settings)
-                        listener = object : AureliaKeyboardView.Listener {
-                            override fun onKeyOutput(text: String) {}
-                            override fun onBackspace() {}
-                            override fun onBackspaceWord() {}
-                            override fun onReturn() {}
-                            override fun onEmojiPanelRequested() {}
-                            override fun onMoveCursor(steps: Int) {}
-                            override fun onGlideWord(trail: List<android.graphics.PointF>, keyCenters: Map<String, android.graphics.PointF>, keyUnitWidth: Float) {}
-                            override fun onShiftChanged(state: ShiftState) {}
-                            override fun onSpacebarDoubleTap() {}
-                            override fun onTactileEvent(kind: TactileFeedbackEngine.EventKind) {
-                                tactile.perform(this@apply, kind, settings.hapticLevel, settings.keySoundEnabled)
-                            }
-                            override fun onPopupShown(label: String, keyRect: RectF) {
-                                overlay.show(label, RectF(keyRect.left, keyRect.top + top, keyRect.right, keyRect.bottom + top))
-                            }
-                            override fun onPopupHidden(immediate: Boolean) {
-                                overlay.hide(immediate)
-                            }
-                        }
                     }
-                    frame.addView(kb, FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                        Gravity.BOTTOM
-                    ).apply { this.topMargin = topMargin })
-                    frame.addView(overlay, FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.WRAP_CONTENT
-                    ))
-                    frame.tag = kb to overlay
-                    frame
                 },
-                update = { frame ->
-                    @Suppress("UNCHECKED_CAST")
-                    val pair = frame.tag as Pair<AureliaKeyboardView, KeyPopupOverlayView>
-                    pair.first.applyConfig(activeTheme, settings)
-                    pair.second.setTheme(activeTheme)
+                update = { view ->
+                    view.applyConfig(activeTheme, settings)
                 },
                 modifier = Modifier.fillMaxWidth()
             )

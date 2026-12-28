@@ -62,7 +62,7 @@ class AureliaPreferences(context: Context) {
         val next = transform(loadSettings())
         prefs.edit()
             .putString(KEY_THEME_ID, next.themeId)
-            .putFloat(KEY_HEIGHT_SCALE, next.keyHeightScale.coerceIn(0.80f, 1.12f))
+            .putFloat(KEY_HEIGHT_SCALE, next.keyHeightScale.coerceIn(0.65f, 1.15f))
             .putFloat(KEY_CORNER_RADIUS, next.cornerRadiusDp.coerceIn(6.0f, 13.5f))
             .putFloat(KEY_BOTTOM_OFFSET, next.bottomOffsetDp.coerceIn(0f, 36f))
             .putString(KEY_HAPTIC, next.hapticLevel.id)
@@ -112,7 +112,7 @@ class AureliaPreferences(context: Context) {
     private fun loadSettings(): AureliaSettings {
         return AureliaSettings(
             themeId = prefs.getString(KEY_THEME_ID, "system_adaptive") ?: "system_adaptive",
-            keyHeightScale = prefs.getFloat(KEY_HEIGHT_SCALE, 0.96f).coerceIn(0.80f, 1.12f),
+            keyHeightScale = prefs.getFloat(KEY_HEIGHT_SCALE, 0.96f).coerceIn(0.65f, 1.15f),
             cornerRadiusDp = prefs.getFloat(KEY_CORNER_RADIUS, 9.5f).coerceIn(6.0f, 13.5f),
             bottomOffsetDp = prefs.getFloat(KEY_BOTTOM_OFFSET, 0f).coerceIn(0f, 36f),
             hapticLevel = HapticLevel.fromId(prefs.getString(KEY_HAPTIC, HapticLevel.CRISP.id)),

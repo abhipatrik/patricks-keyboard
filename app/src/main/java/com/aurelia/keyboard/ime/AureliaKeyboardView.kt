@@ -209,11 +209,11 @@ class AureliaKeyboardView(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val baseRowHeight = dp(43.5f) * settings.keyHeightScale
+        val baseRowHeight = dp(39.0f) * settings.keyHeightScale
         val rowCount = if (settings.showNumberRow && mode == KeyboardMode.ALPHA) 5 else 4
-        val topPad = dp(6f)
-        val bottomPad = dp(6.5f)
-        val rowGap = dp(6.8f)
+        val topPad = dp(4.5f)
+        val bottomPad = dp(4.5f)
+        val rowGap = dp(5.5f)
         val desiredHeight = (topPad + bottomPad + rowCount * baseRowHeight + (rowCount - 1) * rowGap).toInt()
         setMeasuredDimension(width, desiredHeight)
     }
@@ -228,9 +228,9 @@ class AureliaKeyboardView(context: Context) : View(context) {
         keyCenters.clear()
 
         val sidePad = dp(4.0f)
-        val topPad = dp(6f)
-        val bottomPad = dp(6.5f)
-        val rowGap = dp(6.8f)
+        val topPad = dp(4.5f)
+        val bottomPad = dp(4.5f)
+        val rowGap = dp(5.5f)
         val hGap = dp(4.5f)
         val innerW = totalWidth - sidePad * 2f
         val innerH = totalHeight - topPad - bottomPad
@@ -420,7 +420,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     key.kind == KeyKind.LETTER -> 18.4f
                     else -> 17.6f
                 }
-                glyphPaint.textSize = dp(baseTextSize)
+                glyphPaint.textSize = min(dp(baseTextSize), r.height() * 0.58f)
                 glyphPaint.color = (theme.keyText and 0x00FFFFFF) or (glyphAlpha shl 24)
                 val fm = glyphPaint.fontMetrics
                 val verticalNudge = if (key.kind == KeyKind.LETTER && shiftState == ShiftState.OFF) dp(-0.6f) else 0f

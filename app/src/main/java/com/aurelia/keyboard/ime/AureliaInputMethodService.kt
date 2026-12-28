@@ -103,9 +103,9 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(38f)
+                dp(34f)
             )
-            setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
+            setPadding(dp(6f), dp(1.5f), dp(6f), dp(1.5f))
         }
         stripContainer = strip
         root.addView(strip)
@@ -198,7 +198,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private fun computeBottomSpacerPx(): Int {
         val maxAuto = dp(68f)
         val systemInset = when {
-            detectedBottomInsetPx > 0 -> (detectedBottomInsetPx + dp(6f)).coerceAtMost(maxAuto)
+            detectedBottomInsetPx > 0 -> (detectedBottomInsetPx + dp(2f)).coerceAtMost(maxAuto)
             else -> {
                 val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
                 val fallback = if (resId > 0) resources.getDimensionPixelSize(resId) else dp(42f)

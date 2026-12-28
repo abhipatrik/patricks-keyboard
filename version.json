@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "1.0.7",
+  "versionCode": 9,
+  "versionName": "1.0.8",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Full UI engine reverted to v1.0.3 (Flat Minimal Studio app + classic flat keyboard)\n• Removed Liquid Glass rims, capsule strip & KeyPopupOverlayView\n• Kept Command keycap icon, real iOS 10 sounds, Gboard predictions & OTA updater"
+  "changelog": "• Even slimmer keyboard height (~29–34dp shorter by default)\n• Key Height slider expanded down to 65% (65%–115%) with auto font-size clamp\n• Slightly tighter suggestion strip (34dp) and bottom spacer cushion (2dp)"
 }

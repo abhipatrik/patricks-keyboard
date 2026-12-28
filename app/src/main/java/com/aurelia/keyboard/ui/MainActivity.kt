@@ -491,7 +491,7 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
             Slider(
                 value = settings.keyHeightScale,
                 onValueChange = { v -> prefs.update { it.copy(keyHeightScale = v) } },
-                valueRange = 0.80f..1.12f,
+                valueRange = 0.65f..1.15f,
                 colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = cardBorder)
             )
             Spacer(Modifier.height(6.dp))

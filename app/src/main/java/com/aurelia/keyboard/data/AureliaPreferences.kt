@@ -23,6 +23,7 @@ data class AureliaSettings(
     val cornerRadiusDp: Float = 9.5f,
     val bottomOffsetDp: Float = 0f,
     val hapticLevel: HapticLevel = HapticLevel.CRISP,
+    val hapticStrength: Float = 0.60f,
     val keySoundEnabled: Boolean = true, // Single authentic iPhone Tock sound
     val keySoundVolume: Float = 0.85f,
     val showNumberRow: Boolean = false,
@@ -79,6 +80,7 @@ class AureliaPreferences(context: Context) {
             .putFloat(KEY_CORNER_RADIUS, next.cornerRadiusDp.coerceIn(0.0f, 22.0f))
             .putFloat(KEY_BOTTOM_OFFSET, next.bottomOffsetDp.coerceIn(0f, 36f))
             .putString(KEY_HAPTIC, next.hapticLevel.id)
+            .putFloat(KEY_HAPTIC_STRENGTH, next.hapticStrength.coerceIn(0.05f, 1.0f))
             .putBoolean(KEY_SOUND_ENABLED, next.keySoundEnabled)
             .putFloat(KEY_SOUND_VOLUME, next.keySoundVolume.coerceIn(0.05f, 1.0f))
             .putBoolean(KEY_NUMBER_ROW, next.showNumberRow)
@@ -178,6 +180,7 @@ class AureliaPreferences(context: Context) {
             cornerRadiusDp = prefs.getFloat(KEY_CORNER_RADIUS, 9.5f).coerceIn(0.0f, 22.0f),
             bottomOffsetDp = prefs.getFloat(KEY_BOTTOM_OFFSET, 0f).coerceIn(0f, 36f),
             hapticLevel = HapticLevel.fromId(prefs.getString(KEY_HAPTIC, HapticLevel.CRISP.id)),
+            hapticStrength = prefs.getFloat(KEY_HAPTIC_STRENGTH, 0.60f).coerceIn(0.05f, 1.0f),
             keySoundEnabled = prefs.getBoolean(KEY_SOUND_ENABLED, true),
             keySoundVolume = prefs.getFloat(KEY_SOUND_VOLUME, 0.85f).coerceIn(0.05f, 1.0f),
             showNumberRow = prefs.getBoolean(KEY_NUMBER_ROW, false),
@@ -203,6 +206,7 @@ class AureliaPreferences(context: Context) {
         private const val KEY_CORNER_RADIUS = "corner_radius"
         private const val KEY_BOTTOM_OFFSET = "bottom_offset_dp"
         private const val KEY_HAPTIC = "haptic_level"
+        private const val KEY_HAPTIC_STRENGTH = "haptic_strength"
         private const val KEY_SOUND_ENABLED = "iphone_sound_enabled"
         private const val KEY_SOUND_VOLUME = "key_sound_volume"
         private const val KEY_NUMBER_ROW = "show_number_row"

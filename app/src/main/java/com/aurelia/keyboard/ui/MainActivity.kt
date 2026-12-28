@@ -515,38 +515,114 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
 
         Spacer(Modifier.height(14.dp))
 
-        // Haptic Weight Selector
+        // Haptic Weight Selector + Fine Strength Slider
         SectionLabel("HAPTIC FEEDBACK (TAPTIC FEEL)", mutedText)
         Spacer(Modifier.height(10.dp))
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(cardColor)
+                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
         ) {
-            HapticLevel.entries.forEach { level ->
-                val active = settings.hapticLevel == level
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (active) accent.copy(alpha = 0.18f) else cardColor)
-                        .border(1.dp, if (active) accent else cardBorder, RoundedCornerShape(12.dp))
-                        .clickable {
-                            prefs.update { it.copy(hapticLevel = level) }
-                            tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, level, false)
-                        }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HapticLevel.entries.forEach { level ->
+                    val active = settings.hapticLevel == level
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) accent.copy(alpha = 0.18f) else bgColor)
+                            .border(1.dp, if (active) accent else cardBorder, RoundedCornerShape(12.dp))
+                            .clickable {
+                                val presetStrength = when (level) {
+                                    HapticLevel.OFF -> settings.hapticStrength
+                                    HapticLevel.DELICATE -> 0.30f
+                                    HapticLevel.CRISP -> 0.60f
+                                    HapticLevel.TACTILE -> 0.95f
+                                }
+                                prefs.update { it.copy(hapticLevel = level, hapticStrength = presetStrength) }
+                                tactile.perform(
+                                    hostView,
+                                    TactileFeedbackEngine.EventKind.KEY,
+                                    level,
+                                    false,
+                                    settings.keySoundVolume,
+                                    presetStrength
+                                )
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = level.label,
+                            color = if (active) primaryText else mutedText,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            RowDivider(cardBorder)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                val hapticsOn = settings.hapticLevel != HapticLevel.OFF
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        text = level.label,
-                        color = if (active) primaryText else mutedText,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1
+                        text = "Haptic Strength",
+                        color = if (hapticsOn) primaryText else mutedText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = if (hapticsOn) "${(settings.hapticStrength * 100).roundToInt()}%" else "Off",
+                        color = if (hapticsOn) accent else mutedText,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
+                Slider(
+                    value = settings.hapticStrength,
+                    onValueChange = { v ->
+                        val matched = when {
+                            v < 0.42f -> HapticLevel.DELICATE
+                            v < 0.78f -> HapticLevel.CRISP
+                            else -> HapticLevel.TACTILE
+                        }
+                        prefs.update { it.copy(hapticStrength = v, hapticLevel = matched) }
+                    },
+                    onValueChangeFinished = {
+                        if (settings.hapticLevel != HapticLevel.OFF) {
+                            tactile.perform(
+                                hostView,
+                                TactileFeedbackEngine.EventKind.KEY,
+                                settings.hapticLevel,
+                                false,
+                                settings.keySoundVolume,
+                                settings.hapticStrength
+                            )
+                        }
+                    },
+                    enabled = hapticsOn,
+                    valueRange = 0.05f..1.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accent,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = cardBorder,
+                        disabledThumbColor = mutedText.copy(alpha = 0.5f),
+                        disabledActiveTrackColor = mutedText.copy(alpha = 0.35f)
+                    )
+                )
             }
         }
 

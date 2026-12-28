@@ -52,6 +52,16 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 20,
+            versionName = "1.0.19",
+            title = "Adjustable Haptic Strength",
+            highlights = listOf(
+                "Added smooth Haptic Strength slider (5%–100%) with live vibration preview",
+                "Uses continuous LRA primitive scaling on Android 11+ & amplitude control on Android 8+",
+                "Preset chips (Off / Light / iPhone / Strong) automatically match tuned strengths"
+            )
+        ),
+        ReleaseNote(
             versionCode = 19,
             versionName = "1.0.18",
             title = "What's New History & Sound Volume Control",

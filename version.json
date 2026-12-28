@@ -1,6 +1,6 @@
 {
-  "versionCode": 19,
-  "versionName": "1.0.18",
+  "versionCode": 20,
+  "versionName": "1.0.19",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Automatic 'What's New' popup right after installing any new update\n• Full changelog stays visible during download & install + new 'History' viewer inside APP UPDATES\n• Added Key Sound Volume slider (5%–100%) with live iOS 10 preview tap"
+  "changelog": "• Added smooth Haptic Strength slider (5%–100%) with live vibration preview\n• Uses continuous LRA primitive scaling on Android 11+ & amplitude control on Android 8+\n• Preset chips (Off / Light / iPhone / Strong) automatically match tuned strengths"
 }

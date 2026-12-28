@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "1.0.11",
+  "versionCode": 13,
+  "versionName": "1.0.12",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Made Return button compact (aligned with Backspace width)\n• Replaced Return text label with a clean centered ↵ enter arrow icon\n• Gave the freed width straight to the spacebar for easier typing"
+  "changelog": "• Bundled 27,093-word real English (20K) + Hinglish (8.3K) offline dictionary & 331 bigrams\n• Upgraded Glide Typing to SHARK2-style Location + Shape + proportional Waypoint decoder\n• Added historical touch sampling, contextual bigram boost & tap-to-replace alternate glide word"
 }

@@ -674,7 +674,11 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 ) {
                     val dist = hypot(x - downX, y - downY)
                     if (isGliding) {
-                        glideTrail.add(TrailPoint(x, y, SystemClock.uptimeMillis()))
+                        val nowMs = SystemClock.uptimeMillis()
+                        for (h in 0 until event.historySize) {
+                            glideTrail.add(TrailPoint(event.getHistoricalX(pIdx, h), event.getHistoricalY(pIdx, h), event.getHistoricalEventTime(h)))
+                        }
+                        glideTrail.add(TrailPoint(x, y, nowMs))
                         invalidate()
                         return true
                     } else if (dist > dp(34f)) {
@@ -683,7 +687,11 @@ class AureliaKeyboardView(context: Context) : View(context) {
                             handler.removeCallbacks(popupDismissRunnable)
                             isGliding = true
                             popupKey = null
-                            glideTrail.add(TrailPoint(x, y, SystemClock.uptimeMillis()))
+                            val nowMs = SystemClock.uptimeMillis()
+                            for (h in 0 until event.historySize) {
+                                glideTrail.add(TrailPoint(event.getHistoricalX(pIdx, h), event.getHistoricalY(pIdx, h), event.getHistoricalEventTime(h)))
+                            }
+                            glideTrail.add(TrailPoint(x, y, nowMs))
                             invalidate()
                             return true
                         }
@@ -721,6 +729,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     when {
                         wasTrackpad -> Unit
                         wasGliding && glideTrail.size >= 2 -> {
+                            glideTrail.add(TrailPoint(event.x, event.y, SystemClock.uptimeMillis()))
                             val pts = glideTrail.map { PointF(it.x, it.y) }
                             listener?.onGlideWord(pts, keyCenters.toMap(), keyUnitWidth)
                         }

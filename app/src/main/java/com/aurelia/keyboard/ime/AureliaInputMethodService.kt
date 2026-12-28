@@ -48,8 +48,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var prefs: AureliaPreferences
     private lateinit var tactile: TactileFeedbackEngine
-    private val predictor = PredictionEngine()
-    private val glideEngine = GlideEngine(predictor)
+    private lateinit var predictor: PredictionEngine
+    private lateinit var glideEngine: GlideEngine
 
     private var theme: AureliaThemeSpec = AureliaThemes.SYSTEM_ADAPTIVE
     private var settings: AureliaSettings = AureliaSettings()
@@ -67,6 +67,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private var lastCommittedSpaceFromSuggestion = false
     private var lastAutoOriginal: String? = null
     private var lastAutoCorrected: String? = null
+    private var lastGlideCommitted: String? = null
 
     private val dp: (Float) -> Int = { value ->
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
@@ -76,6 +77,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         super.onCreate()
         prefs = AureliaPreferences.getInstance(this)
         tactile = TactileFeedbackEngine(this)
+        predictor = PredictionEngine(this)
+        glideEngine = GlideEngine(predictor)
         settings = prefs.current()
         theme = AureliaThemes.resolve(settings.themeId, this)
 
@@ -397,10 +400,14 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
     private fun commitSuggestion(word: String) {
         val ic = currentInputConnection ?: return
+        val glideWord = lastGlideCommitted
+        lastGlideCommitted = null
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
         val currentToken = extractCurrentWord(before)
 
-        if (currentToken.isNotEmpty()) {
+        if (glideWord != null && currentToken.isEmpty() && before.endsWith(glideWord)) {
+            ic.deleteSurroundingText(glideWord.length, 0)
+        } else if (currentToken.isNotEmpty()) {
             ic.deleteSurroundingText(currentToken.length, 0)
         }
         ic.commitText("$word ", 1)
@@ -417,6 +424,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
     override fun onKeyOutput(text: String) {
         val ic = currentInputConnection ?: return
+        lastGlideCommitted = null
         if (lastCommittedSpaceFromSuggestion && text in listOf(".", ",", "!", "?", ";", ":")) {
             ic.deleteSurroundingText(1, 0)
         }
@@ -457,6 +465,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     override fun onBackspace() {
         val ic = currentInputConnection ?: return
         lastCommittedSpaceFromSuggestion = false
+        lastGlideCommitted = null
 
         // Gboard-style Undo Auto-Correct on immediate Backspace!
         val orig = lastAutoOriginal
@@ -549,20 +558,29 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         keyCenters: Map<String, PointF>,
         keyUnitWidth: Float
     ) {
-        val matches = glideEngine.matchGlide(trail, keyCenters, keyUnitWidth, prefs.getPersonalWords())
-        if (matches.isEmpty()) return
         val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(48, 0)?.toString() ?: ""
+        val prevWord = before.trimEnd().split(Regex("\\s+")).lastOrNull { it.isNotEmpty() } ?: ""
+        val matches = glideEngine.matchGlide(
+            trail = trail,
+            keyCenters = keyCenters,
+            keyUnitWidth = keyUnitWidth,
+            personalWords = prefs.getPersonalWords(),
+            previousWord = prevWord
+        )
+        if (matches.isEmpty()) return
         val best = matches.first()
-        val before = ic.getTextBeforeCursor(4, 0)?.toString() ?: ""
         val needLeadingSpace = before.isNotEmpty() && !before.last().isWhitespace()
         val formatted = if (keyboardView?.getShiftState() != ShiftState.OFF) {
             best.replaceFirstChar { it.uppercaseChar() }
         } else {
             best
         }
-        ic.commitText((if (needLeadingSpace) " " else "") + formatted + " ", 1)
+        val inserted = (if (needLeadingSpace) " " else "") + formatted + " "
+        ic.commitText(inserted, 1)
         prefs.recordPersonalWord(best)
         lastCommittedSpaceFromSuggestion = true
+        lastGlideCommitted = "$formatted "
         lastAutoOriginal = null
         lastAutoCorrected = null
         if (keyboardView?.getShiftState() == ShiftState.ONCE) {

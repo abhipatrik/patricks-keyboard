@@ -381,7 +381,27 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
             ) {
                 AndroidView(
                     factory = { ctx ->
-                        val frame = FrameLayout(ctx).apply {
+                        val topMargin = (36 * ctx.resources.displayMetrics.density).toInt()
+                        val frame = object : FrameLayout(ctx) {
+                            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                                val kbChild = if (childCount > 0) getChildAt(0) else null
+                                if (kbChild == null) {
+                                    super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                                    return
+                                }
+                                val wSpec = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY)
+                                kbChild.measure(wSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                                val w = kbChild.measuredWidth
+                                val h = kbChild.measuredHeight + topMargin
+                                setMeasuredDimension(w, h)
+                                if (childCount > 1) {
+                                    getChildAt(1).measure(
+                                        MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                                        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+                                    )
+                                }
+                            }
+                        }.apply {
                             clipChildren = false
                             clipToPadding = false
                         }
@@ -410,7 +430,6 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                                 }
                             }
                         }
-                        val topMargin = (36 * ctx.resources.displayMetrics.density).toInt()
                         frame.addView(kb, FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.MATCH_PARENT,
                             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -418,7 +437,7 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                         ).apply { this.topMargin = topMargin })
                         frame.addView(overlay, FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.MATCH_PARENT
+                            FrameLayout.LayoutParams.WRAP_CONTENT
                         ))
                         frame.tag = kb to overlay
                         frame

@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "1.0.4",
+  "versionCode": 6,
+  "versionName": "1.0.5",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• New Command ⌘ keycap app icon\n• 1st-image pill keyboard layout: (123) (☺) (space) (return)\n• Apple Liquid Glass UI across Studio buttons, pills & keyboard\n• Fixed Row 1 (q-p) & Number Row floating key popups"
+  "changelog": "• Fixed keyboard floating to the top of the screen\n• Keyboard now sits cleanly at the bottom above the navigation bar\n• Row 1 floating key popups preserved with zero stretching"
 }

@@ -92,8 +92,29 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     override fun onCreateInputView(): View {
-        // Outer FrameLayout with clipChildren = false hosts BOTH keyboard & unclipped Row 1 popup overlay!
-        val frame = FrameLayout(this).apply {
+        // Custom FrameLayout measures STRICTLY to contentColumn (strip + keyboard + bottomSpacer)
+        // so KeyPopupOverlayView NEVER stretches the IME window to full screen height!
+        val frame = object : FrameLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val content = if (childCount > 0) getChildAt(0) else null
+                if (content == null) {
+                    super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                    return
+                }
+                val totalW = MeasureSpec.getSize(widthMeasureSpec)
+                val innerW = (totalW - paddingLeft - paddingRight).coerceAtLeast(0)
+                val wSpec = MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY)
+                content.measure(wSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                val h = content.measuredHeight
+                setMeasuredDimension(totalW, h + paddingTop + paddingBottom)
+                for (i in 1 until childCount) {
+                    getChildAt(i).measure(
+                        MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+                    )
+                }
+            }
+        }.apply {
             clipChildren = false
             clipToPadding = false
             layoutParams = ViewGroup.LayoutParams(
@@ -109,7 +130,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             clipToPadding = false
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
             )
         }
         contentColumn = root
@@ -174,11 +196,11 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
         frame.addView(root)
 
-        // Dedicated unclipped popup layer ABOVE strip + keyboard!
+        // Dedicated unclipped popup layer sized EXACTLY to contentColumn!
         val overlay = KeyPopupOverlayView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
+                FrameLayout.LayoutParams.WRAP_CONTENT
             )
         }
         popupOverlay = overlay

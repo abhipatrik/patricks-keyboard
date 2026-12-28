@@ -1,6 +1,6 @@
 {
-  "versionCode": 14,
-  "versionName": "1.0.13",
+  "versionCode": 15,
+  "versionName": "1.0.14",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Fixed Corner Softness slider clamp in keyboard renderer\n• Expanded Corner Softness range from 6–13.5dp to 0–22dp (sharp square keys to full rounded pills)\n• Works smoothly in both Live Preview and active keyboard"
+  "changelog": "• Rounded the top-left and top-right corners of the keyboard panel (24dp smooth curve)\n• Made IME window & parent backgrounds transparent so outer corners reveal the app cleanly\n• Kept bottom edge square and flush with navigation bar"
 }

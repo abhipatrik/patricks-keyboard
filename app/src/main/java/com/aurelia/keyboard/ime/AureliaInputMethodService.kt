@@ -1,8 +1,10 @@
 package com.aurelia.keyboard.ime
 
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.PointF
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.text.TextUtils
@@ -11,6 +13,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.widget.FrameLayout
@@ -98,6 +101,14 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    val r = dp(24f)
+                    // Extend bottom by +r so ONLY top-left and top-right corners are clipped round
+                    outline.setRoundRect(view.paddingLeft, 0, view.width - view.paddingRight, view.height + r, r.toFloat())
+                }
+            }
+            clipToOutline = true
         }
         rootContainer = root
 
@@ -225,13 +236,24 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private fun syncNavigationBarStyle() {
         val win = window?.window ?: return
         val root = rootContainer ?: return
+        // Ensure outer top-corner triangles are truly transparent over the app behind the keyboard
+        win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        win.decorView.setBackgroundColor(Color.TRANSPARENT)
+        (root.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
+        ((root.parent as? View)?.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
         @Suppress("DEPRECATION")
         win.navigationBarColor = theme.trayBottom
         WindowInsetsControllerCompat(win, root).isAppearanceLightNavigationBars = theme.isLight
     }
 
     private fun refreshVisuals() {
-        rootContainer?.setBackgroundColor(theme.trayTop)
+        val topRad = dp(24f).toFloat()
+        rootContainer?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(theme.trayTop)
+            cornerRadii = floatArrayOf(topRad, topRad, topRad, topRad, 0f, 0f, 0f, 0f)
+        }
+        rootContainer?.invalidateOutline()
         stripContainer?.apply {
             setBackgroundColor(theme.stripBg)
             visibility = if (settings.showSuggestionStrip) View.VISIBLE else View.GONE

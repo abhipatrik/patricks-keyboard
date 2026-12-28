@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "1.0.5",
+  "versionCode": 7,
+  "versionName": "1.0.6",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Fixed keyboard floating to the top of the screen\n• Keyboard now sits cleanly at the bottom above the navigation bar\n• Row 1 floating key popups preserved with zero stretching"
+  "changelog": "• Reverted app UI theme back to the clean Flat Minimal Studio look\n• Kept keyboard bottom-pinned fix (no floating at top)\n• Kept unclipped Row 1 floating key popups in Live Preview & IME"
 }

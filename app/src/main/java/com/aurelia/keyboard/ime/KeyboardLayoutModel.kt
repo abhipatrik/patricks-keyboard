@@ -138,11 +138,11 @@ object KeyboardLayouts {
         val modeId = if (mode == KeyboardMode.ALPHA) "mode_sym" else "mode_alpha"
         val modeLabel = if (mode == KeyboardMode.ALPHA) "123" else "ABC"
         val leftWeight = 1.28f
-        val rightWeight = 2.55f
+        val rightWeight = 1.48f
         val commaW = if (commaVisible) 0.85f else 0f
         val emojiW = if (emojiVisible) 1.28f else 0f
         val periodW = if (periodVisible) 0.85f else 0f
-        val spaceW = (10.0f - leftWeight - rightWeight - commaW - emojiW - periodW).coerceAtLeast(3.19f)
+        val spaceW = (10.0f - leftWeight - rightWeight - commaW - emojiW - periodW).coerceAtLeast(3.5f)
 
         val bottom = mutableListOf<KeyModel>()
         bottom.add(KeyModel(id = modeId, label = modeLabel, kind = KeyKind.MODE_SWITCH, weight = leftWeight, isModifier = true))

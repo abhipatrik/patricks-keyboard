@@ -1,6 +1,6 @@
 {
-  "versionCode": 11,
-  "versionName": "1.0.10",
+  "versionCode": 12,
+  "versionName": "1.0.11",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Fixed zxcvbnm row (shift + z–m + backspace) side blank margins\n• Row 3 now spans full edge-to-edge width flush with q/p and 123/return\n• Zero other changes — asdfghjkl inset & rest of keyboard untouched"
+  "changelog": "• Made Return button compact (aligned with Backspace width)\n• Replaced Return text label with a clean centered ↵ enter arrow icon\n• Gave the freed width straight to the spacebar for easier typing"
 }

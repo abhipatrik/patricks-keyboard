@@ -403,12 +403,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
                 modTextPaint.letterSpacing = 0f
             }
-            KeyKind.RETURN -> {
-                modTextPaint.textSize = dp(13.2f)
-                modTextPaint.color = theme.accentText
-                val fm = modTextPaint.fontMetrics
-                canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
-            }
+            KeyKind.RETURN -> drawReturnIcon(canvas, cx, cy, glyphAlpha)
             KeyKind.MODE_SWITCH -> {
                 modTextPaint.textSize = dp(12.6f)
                 modTextPaint.color = (theme.modText and 0x00FFFFFF) or (glyphAlpha shl 24)
@@ -489,6 +484,30 @@ class AureliaKeyboardView(context: Context) : View(context) {
         canvas.drawCircle(cx + dp(2.7f), cy - dp(2.0f), dp(1.05f), iconFillPaint)
         tempRect.set(cx - dp(4.0f), cy - dp(1.5f), cx + dp(4.0f), cy + dp(4.2f))
         canvas.drawArc(tempRect, 20f, 140f, false, iconPaint)
+    }
+
+    private fun drawReturnIcon(canvas: Canvas, cx: Float, cy: Float, alpha: Int) {
+        val color = (theme.accentText and 0x00FFFFFF) or (alpha shl 24)
+        iconPaint.color = color
+        iconPaint.strokeWidth = dp(1.85f)
+
+        val leftX = cx - dp(7.6f)
+        val rightX = cx + dp(7.6f)
+        val topY = cy - dp(5.2f)
+        val botY = cy + dp(1.4f)
+        val head = dp(3.8f)
+
+        tempPath.reset()
+        tempPath.moveTo(rightX, topY)
+        tempPath.lineTo(rightX, botY)
+        tempPath.lineTo(leftX, botY)
+        canvas.drawPath(tempPath, iconPaint)
+
+        tempPath.reset()
+        tempPath.moveTo(leftX + head, botY - head)
+        tempPath.lineTo(leftX, botY)
+        tempPath.lineTo(leftX + head, botY + head)
+        canvas.drawPath(tempPath, iconPaint)
     }
 
     private fun drawGlideRibbon(canvas: Canvas, now: Long) {

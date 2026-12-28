@@ -2,8 +2,7 @@ package com.aurelia.keyboard.ime
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
+import android.media.SoundPool
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -11,19 +10,22 @@ import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import com.aurelia.keyboard.data.HapticLevel
-import com.aurelia.keyboard.data.SoundProfile
-import java.util.concurrent.Executors
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Provides tuned haptic impulses and 10 studio-crafted zero-asset synthesized key acoustics.
+ * Single authentic iPhone-style keyboard acoustic engine (low-latency SoundPool)
+ * paired with crisp LRA/Taptic-tuned short haptic impulses.
  */
 class TactileFeedbackEngine(context: Context) {
 
-    enum class EventKind { KEY, SPACE, BACKSPACE, RETURN, TICK, SUGGESTION }
+    enum class EventKind { KEY, MODIFIER, SPACE, BACKSPACE, RETURN, TICK, SUGGESTION }
 
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -33,187 +35,187 @@ class TactileFeedbackEngine(context: Context) {
         context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
 
-    private val audioExecutor = Executors.newSingleThreadExecutor()
-    private val sampleRate = 24000
-    private val audioCache = mutableMapOf<String, ShortArray>()
+    private val soundPool: SoundPool = SoundPool.Builder()
+        .setMaxStreams(6)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        )
+        .build()
+
+    private val soundIds = mutableMapOf<EventKind, Int>()
+    private val sampleRate = 44100
 
     init {
-        audioExecutor.execute {
-            for (profile in SoundProfile.entries) {
-                if (profile == SoundProfile.OFF) continue
-                audioCache["${profile.id}_key"] = synthesize(profile, pitch = 1.0f, durationMs = 26)
-                audioCache["${profile.id}_space"] = synthesize(profile, pitch = 0.72f, durationMs = 34)
-                audioCache["${profile.id}_del"] = synthesize(profile, pitch = 0.85f, durationMs = 22)
-                audioCache["${profile.id}_ret"] = synthesize(profile, pitch = 1.14f, durationMs = 28)
-            }
-        }
+        val dir = File(context.cacheDir, "iphone_tock").apply { mkdirs() }
+        // Authentic iOS keyboard acoustics: dry, ultra-short (~11ms) woody-plastic "tock"
+        val keyWav = writeWavIfNeeded(File(dir, "ios_key_v2.wav"), synthesizeIosTock(freq = 510.0, snapFreq = 2600.0, durationMs = 12, noiseMix = 0.34, rngSeed = 7))
+        val modWav = writeWavIfNeeded(File(dir, "ios_mod_v2.wav"), synthesizeIosTock(freq = 415.0, snapFreq = 2150.0, durationMs = 13, noiseMix = 0.28, rngSeed = 11))
+        val spaceWav = writeWavIfNeeded(File(dir, "ios_space_v2.wav"), synthesizeIosTock(freq = 320.0, snapFreq = 1650.0, durationMs = 15, noiseMix = 0.24, rngSeed = 17))
+        val delWav = writeWavIfNeeded(File(dir, "ios_del_v2.wav"), synthesizeIosTock(freq = 375.0, snapFreq = 1900.0, durationMs = 13, noiseMix = 0.30, rngSeed = 23))
+        val retWav = writeWavIfNeeded(File(dir, "ios_ret_v2.wav"), synthesizeIosTock(freq = 445.0, snapFreq = 2300.0, durationMs = 14, noiseMix = 0.28, rngSeed = 31))
+
+        soundIds[EventKind.KEY] = soundPool.load(keyWav.absolutePath, 1)
+        soundIds[EventKind.MODIFIER] = soundPool.load(modWav.absolutePath, 1)
+        soundIds[EventKind.SPACE] = soundPool.load(spaceWav.absolutePath, 1)
+        soundIds[EventKind.BACKSPACE] = soundPool.load(delWav.absolutePath, 1)
+        soundIds[EventKind.RETURN] = soundPool.load(retWav.absolutePath, 1)
+        soundIds[EventKind.SUGGESTION] = soundIds[EventKind.MODIFIER] ?: 0
     }
 
     fun perform(
         view: View,
         kind: EventKind,
         hapticLevel: HapticLevel,
-        soundProfile: SoundProfile
+        soundEnabled: Boolean
     ) {
         triggerHaptic(view, kind, hapticLevel)
-        triggerSound(kind, soundProfile)
+        if (soundEnabled && kind != EventKind.TICK) {
+            playIosTock(kind)
+        }
     }
 
+    private fun playIosTock(kind: EventKind) {
+        val sid = soundIds[kind] ?: return
+        if (sid == 0) return
+        val vol = when (kind) {
+            EventKind.SPACE -> 0.62f
+            EventKind.BACKSPACE -> 0.56f
+            EventKind.RETURN -> 0.60f
+            EventKind.MODIFIER, EventKind.SUGGESTION -> 0.50f
+            else -> 0.54f
+        }
+        // Subtle natural micro-pitch variation on normal keys avoids robotic repetition
+        val rate = if (kind == EventKind.KEY) 0.97f + (Math.random().toFloat() * 0.06f) else 1.0f
+        soundPool.play(sid, vol, vol, 1, 0, rate)
+    }
+
+    /**
+     * Crisp, zero-buzz Taptic-style haptics preferring hardware predefined effects (LRA).
+     */
     private fun triggerHaptic(view: View, kind: EventKind, level: HapticLevel) {
         if (level == HapticLevel.OFF) return
         val vib = vibrator
         if (vib == null || !vib.hasVibrator()) {
-            view.performHapticFeedback(
-                HapticFeedbackConstants.KEYBOARD_TAP,
-                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
-            )
+            val constant = if (level == HapticLevel.DELICATE || kind == EventKind.TICK) {
+                HapticFeedbackConstants.CLOCK_TICK
+            } else {
+                HapticFeedbackConstants.KEYBOARD_TAP
+            }
+            view.performHapticFeedback(constant, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
             return
         }
 
-        val scale = level.amplitude / 255f
-        val durationMs = when (kind) {
-            EventKind.TICK -> 6L
-            EventKind.SUGGESTION -> 10L
-            EventKind.KEY -> 11L
-            EventKind.BACKSPACE -> 13L
-            EventKind.SPACE -> 16L
-            EventKind.RETURN -> 18L
-        }
-        val amp = when (kind) {
-            EventKind.TICK -> (level.amplitude * 0.55f).toInt().coerceIn(1, 255)
-            EventKind.SPACE, EventKind.RETURN -> (level.amplitude * 1.15f).toInt().coerceIn(1, 255)
-            else -> level.amplitude.coerceIn(1, 255)
-        }
-
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val effectId = when {
+                    kind == EventKind.TICK -> VibrationEffect.EFFECT_TICK
+                    level == HapticLevel.DELICATE -> VibrationEffect.EFFECT_TICK
+                    level == HapticLevel.CRISP && (kind == EventKind.SPACE || kind == EventKind.RETURN) -> VibrationEffect.EFFECT_CLICK
+                    level == HapticLevel.CRISP -> VibrationEffect.EFFECT_TICK
+                    level == HapticLevel.TACTILE && (kind == EventKind.SPACE || kind == EventKind.RETURN) -> VibrationEffect.EFFECT_HEAVY_CLICK
+                    else -> VibrationEffect.EFFECT_CLICK
+                }
+                vib.vibrate(VibrationEffect.createPredefined(effectId))
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // Ultra-short crisp impulse (never mushy/buzzy 15ms+ vibration!)
+                val durationMs = when (level) {
+                    HapticLevel.DELICATE -> 3L
+                    HapticLevel.CRISP -> if (kind == EventKind.SPACE || kind == EventKind.RETURN) 6L else 4L
+                    HapticLevel.TACTILE -> if (kind == EventKind.SPACE || kind == EventKind.RETURN) 8L else 6L
+                    HapticLevel.OFF -> return
+                }
+                val amp = when (level) {
+                    HapticLevel.DELICATE -> 70
+                    HapticLevel.CRISP -> 140
+                    HapticLevel.TACTILE -> 225
+                    HapticLevel.OFF -> 0
+                }
                 if (vib.hasAmplitudeControl()) {
                     vib.vibrate(VibrationEffect.createOneShot(durationMs, amp))
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val effectId = when {
-                        scale < 0.35f || kind == EventKind.TICK -> VibrationEffect.EFFECT_TICK
-                        kind == EventKind.SPACE || kind == EventKind.RETURN -> VibrationEffect.EFFECT_HEAVY_CLICK
-                        else -> VibrationEffect.EFFECT_CLICK
-                    }
-                    vib.vibrate(VibrationEffect.createPredefined(effectId))
                 } else {
                     vib.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
                 }
             }
         } catch (_: Throwable) {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
         }
     }
 
-    private fun triggerSound(kind: EventKind, profile: SoundProfile) {
-        if (profile == SoundProfile.OFF) return
-        val suffix = when (kind) {
-            EventKind.SPACE -> "space"
-            EventKind.BACKSPACE -> "del"
-            EventKind.RETURN -> "ret"
-            EventKind.TICK -> return
-            EventKind.SUGGESTION -> "ret"
-            EventKind.KEY -> "key"
-        }
-        val pcm = audioCache["${profile.id}_$suffix"] ?: return
-        audioExecutor.execute {
-            try {
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(pcm.size * 2)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-
-                track.write(pcm, 0, pcm.size)
-                track.setVolume(if (profile == SoundProfile.CRYSTAL || profile == SoundProfile.SILK) 0.28f else 0.38f)
-                track.play()
-                Thread.sleep(44)
-                track.release()
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private fun synthesize(profile: SoundProfile, pitch: Float, durationMs: Int): ShortArray {
+    /**
+     * Synthesizes an authentic iOS keyboard "tock":
+     * - Crisp 1.5ms initial attack transient (dry polycarbonate tap)
+     * - Short low-mid damped woody resonance
+     * - Clean zero-click cosine fade-out
+     */
+    private fun synthesizeIosTock(
+        freq: Double,
+        snapFreq: Double,
+        durationMs: Int,
+        noiseMix: Double,
+        rngSeed: Int
+    ): ShortArray {
         val count = (sampleRate * durationMs) / 1000
         val out = ShortArray(count)
-        val rng = Random(42)
+        val rng = Random(rngSeed)
+        var lpState = 0.0
+        var hpPrev = 0.0
+        var hpOut = 0.0
 
         for (i in 0 until count) {
             val t = i.toDouble() / sampleRate
-            val p = i.toDouble() / count
-            val noise = rng.nextDouble() * 2.0 - 1.0
-            val sample = when (profile) {
-                SoundProfile.SILK -> {
-                    val body = sin(2.0 * PI * (980.0 - 420.0 * p) * pitch * t) * exp(-t * 210.0)
-                    val breath = noise * exp(-t * 520.0) * 0.22
-                    (body * 0.72 + breath) * 0.78
-                }
-                SoundProfile.CERAMIC -> {
-                    val ping = sin(2.0 * PI * (1950.0 - 500.0 * p) * pitch * t) * exp(-t * 250.0)
-                    val shimmer = sin(2.0 * PI * 3420.0 * pitch * t) * exp(-t * 460.0) * 0.3
-                    (ping * 0.65 + shimmer + noise * exp(-t * 920.0) * 0.26) * 0.74
-                }
-                SoundProfile.THOCK -> {
-                    val low = sin(2.0 * PI * (230.0 - 105.0 * p) * pitch * t) * exp(-t * 135.0)
-                    val mid = sin(2.0 * PI * (610.0 - 290.0 * p) * pitch * t) * exp(-t * 310.0) * 0.38
-                    (low * 0.8 + mid + noise * exp(-t * 700.0) * 0.16) * 0.88
-                }
-                SoundProfile.CHERRY_LINEAR -> {
-                    val down = sin(2.0 * PI * (480.0 - 180.0 * p) * pitch * t) * exp(-t * 190.0)
-                    val slide = noise * exp(-t * 620.0) * 0.24
-                    (down * 0.7 + slide) * 0.78
-                }
-                SoundProfile.CHERRY_TACTILE -> {
-                    val bump = sin(2.0 * PI * (1320.0 - 420.0 * p) * pitch * t) * exp(-t * 320.0)
-                    val bottom = sin(2.0 * PI * (380.0 - 120.0 * p) * pitch * t) * exp(-t * 165.0) * 0.55
-                    val click = noise * exp(-t * 820.0) * 0.28
-                    (bump * 0.52 + bottom + click) * 0.78
-                }
-                SoundProfile.TYPEWRITER -> {
-                    val snap = noise * exp(-t * 950.0) * 0.72
-                    val metal = sin(2.0 * PI * 2780.0 * pitch * t) * exp(-t * 420.0) * 0.35
-                    val thud = sin(2.0 * PI * 510.0 * pitch * t) * exp(-t * 240.0) * 0.38
-                    (snap + metal + thud) * 0.72
-                }
-                SoundProfile.WATER_DROP -> {
-                    val f = (480.0 + 520.0 * p) * pitch
-                    sin(2.0 * PI * f * t) * exp(-t * 155.0) * 0.82
-                }
-                SoundProfile.SOFT_WOOD -> {
-                    val knock = sin(2.0 * PI * (360.0 - 150.0 * p) * pitch * t) * exp(-t * 180.0)
-                    val resonant = sin(2.0 * PI * 720.0 * pitch * t) * exp(-t * 290.0) * 0.32
-                    (knock * 0.78 + resonant + noise * exp(-t * 850.0) * 0.12) * 0.82
-                }
-                SoundProfile.CRYSTAL -> {
-                    val c1 = sin(2.0 * PI * 2600.0 * pitch * t) * exp(-t * 220.0)
-                    val c2 = sin(2.0 * PI * 3920.0 * pitch * t) * exp(-t * 360.0) * 0.38
-                    (c1 * 0.65 + c2) * 0.68
-                }
-                SoundProfile.VELVET_POP -> {
-                    val f = (300.0 + 210.0 * p) * pitch
-                    sin(2.0 * PI * f * t) * exp(-t * 240.0) * 0.85
-                }
-                SoundProfile.OFF -> 0.0
-            }
-            out[i] = (sample.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+            // Tight pitch drop like physical micro-key membrane
+            val f = freq * (1.0 + 0.55 * exp(-t * 900.0))
+            val body = sin(2.0 * PI * f * t) * exp(-t * 420.0)
+            val woodHarm = sin(2.0 * PI * (freq * 2.15) * t) * exp(-t * 680.0) * 0.28
+            val snap = sin(2.0 * PI * snapFreq * t) * exp(-t * 1650.0) * 0.34
+
+            // Short band-limited dry click noise
+            val raw = rng.nextDouble() * 2.0 - 1.0
+            lpState += 0.38 * (raw - lpState)
+            hpOut = 0.85 * (hpOut + lpState - hpPrev)
+            hpPrev = lpState
+            val transient = hpOut * exp(-t * 1450.0) * noiseMix
+
+            // Smooth fade-in (0.4ms) & fade-out tail (2ms) so zero popping artifacts
+            val attack = (t / 0.0004).coerceIn(0.0, 1.0)
+            val release = (((count - 1 - i).toDouble() / sampleRate) / 0.002).coerceIn(0.0, 1.0)
+            val mixed = (body * 0.62 + woodHarm + snap + transient) * attack * release * 0.92
+            out[i] = (mixed.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
         }
         return out
     }
 
+    private fun writeWavIfNeeded(file: File, pcm: ShortArray): File {
+        if (file.exists() && file.length() > 100) return file
+        val byteLen = pcm.size * 2
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray())
+            putInt(36 + byteLen)
+            put("WAVE".toByteArray())
+            put("fmt ".toByteArray())
+            putInt(16)
+            putShort(1) // PCM
+            putShort(1) // Mono
+            putInt(sampleRate)
+            putInt(sampleRate * 2)
+            putShort(2) // block align
+            putShort(16) // bits per sample
+            put("data".toByteArray())
+            putInt(byteLen)
+        }
+        val body = ByteBuffer.allocate(byteLen).order(ByteOrder.LITTLE_ENDIAN)
+        pcm.forEach { body.putShort(it) }
+        FileOutputStream(file).use { out ->
+            out.write(header.array())
+            out.write(body.array())
+        }
+        return file
+    }
+
     fun release() {
-        audioExecutor.shutdownNow()
+        soundPool.release()
     }
 }

@@ -65,6 +65,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private var detectedBottomInsetPx: Int = 0
     private var currentActionId: Int = EditorInfo.IME_ACTION_NONE
     private var lastCommittedSpaceFromSuggestion = false
+    private var lastAutoOriginal: String? = null
+    private var lastAutoCorrected: String? = null
 
     private val dp: (Float) -> Int = { value ->
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
@@ -96,7 +98,6 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         }
         rootContainer = root
 
-        // Pure clean suggestion strip: ONLY the 3 Gboard suggestions, zero clutter buttons
         val strip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -109,7 +110,6 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         stripContainer = strip
         root.addView(strip)
 
-        // Expandable Emoji panel (opens from bottom emoji key)
         val eHost = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -120,7 +120,6 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         emojiHost = eHost
         root.addView(eHost)
 
-        // Flat minimalist hardware-accelerated keyboard canvas
         val kb = AureliaKeyboardView(this).apply {
             listener = this@AureliaInputMethodService
             layoutParams = LinearLayout.LayoutParams(
@@ -131,8 +130,6 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         keyboardView = kb
         root.addView(kb)
 
-        // Adaptive bottom chin spacer that automatically clears Android navigation bar,
-        // gesture pill, dismiss arrow (⌄), and IME switcher icon — plus optional manual lift.
         val spacer = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -147,13 +144,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             val tappable = insets.getInsets(WindowInsetsCompat.Type.tappableElement())
             val mandatory = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-
-            // Horizontal safety for rounded corners / display cutout in landscape
-            val sideLeft = maxOf(nav.left, cutout.left)
-            val sideRight = maxOf(nav.right, cutout.right)
-            v.setPadding(sideLeft, 0, sideRight, 0)
-
-            // Robust adaptive bottom height across Pixel, Samsung, Xiaomi, OnePlus & Oppo
+            v.setPadding(maxOf(nav.left, cutout.left), 0, maxOf(nav.right, cutout.right), 0)
             detectedBottomInsetPx = maxOf(nav.bottom, tappable.bottom, mandatory.bottom)
             updateBottomSpacer()
             insets
@@ -183,6 +174,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         super.onStartInputView(info, restarting)
         theme = AureliaThemes.resolve(settings.themeId, this)
         emojiOpen = false
+        lastAutoOriginal = null
+        lastAutoCorrected = null
         renderEmojiHost()
 
         currentActionId = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
@@ -207,7 +200,6 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         val systemInset = when {
             detectedBottomInsetPx > 0 -> (detectedBottomInsetPx + dp(6f)).coerceAtMost(maxAuto)
             else -> {
-                // Safe OEM fallback: check system navigation_bar_height dimen (e.g., Xiaomi/ColorOS/OneUI)
                 val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
                 val fallback = if (resId > 0) resources.getDimensionPixelSize(resId) else dp(42f)
                 fallback.coerceIn(dp(24f), dp(56f))
@@ -354,7 +346,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                 setOnClickListener {
                     currentInputConnection?.commitText(emoji, 1)
                     keyboardView?.let { v ->
-                        tactile.perform(v, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, settings.soundProfile)
+                        tactile.perform(v, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, settings.keySoundEnabled)
                     }
                 }
             })
@@ -414,8 +406,10 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         ic.commitText("$word ", 1)
         prefs.recordPersonalWord(word)
         lastCommittedSpaceFromSuggestion = true
+        lastAutoOriginal = null
+        lastAutoCorrected = null
         keyboardView?.let { v ->
-            tactile.perform(v, TactileFeedbackEngine.EventKind.SUGGESTION, settings.hapticLevel, settings.soundProfile)
+            tactile.perform(v, TactileFeedbackEngine.EventKind.SUGGESTION, settings.hapticLevel, settings.keySoundEnabled)
         }
         applyAutoCapIfNeeded()
         updateSuggestions()
@@ -437,6 +431,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                     ic.deleteSurroundingText(finished.length, 0)
                     ic.commitText("$fixed ", 1)
                     prefs.recordPersonalWord(fixed)
+                    lastAutoOriginal = finished
+                    lastAutoCorrected = "$fixed "
                     applyAutoCapIfNeeded()
                     updateSuggestions()
                     return
@@ -445,6 +441,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             if (finished.length >= 2) prefs.recordPersonalWord(finished)
         }
 
+        lastAutoOriginal = null
+        lastAutoCorrected = null
         ic.commitText(text, 1)
 
         if (keyboardView?.getShiftState() == ShiftState.ONCE && text.any { it.isLetter() }) {
@@ -459,6 +457,25 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     override fun onBackspace() {
         val ic = currentInputConnection ?: return
         lastCommittedSpaceFromSuggestion = false
+
+        // Gboard-style Undo Auto-Correct on immediate Backspace!
+        val orig = lastAutoOriginal
+        val corr = lastAutoCorrected
+        if (orig != null && corr != null) {
+            val before = ic.getTextBeforeCursor(corr.length, 0)?.toString()
+            if (before == corr) {
+                ic.deleteSurroundingText(corr.length, 0)
+                ic.commitText(orig, 1)
+                lastAutoOriginal = null
+                lastAutoCorrected = null
+                applyAutoCapIfNeeded()
+                updateSuggestions()
+                return
+            }
+        }
+        lastAutoOriginal = null
+        lastAutoCorrected = null
+
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
@@ -471,6 +488,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
     override fun onBackspaceWord() {
         val ic = currentInputConnection ?: return
+        lastAutoOriginal = null
+        lastAutoCorrected = null
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
         if (before.isEmpty()) return
         val trimmed = before.trimEnd()
@@ -484,6 +503,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     override fun onReturn() {
         val ic = currentInputConnection ?: return
         lastCommittedSpaceFromSuggestion = false
+        lastAutoOriginal = null
+        lastAutoCorrected = null
         when (currentActionId) {
             EditorInfo.IME_ACTION_SEND,
             EditorInfo.IME_ACTION_SEARCH,
@@ -508,6 +529,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
     override fun onMoveCursor(steps: Int) {
         val ic = currentInputConnection ?: return
+        lastAutoOriginal = null
+        lastAutoCorrected = null
         val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
         if (extracted != null) {
             val newPos = (extracted.selectionEnd + steps).coerceIn(0, extracted.text.length)
@@ -540,6 +563,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         ic.commitText((if (needLeadingSpace) " " else "") + formatted + " ", 1)
         prefs.recordPersonalWord(best)
         lastCommittedSpaceFromSuggestion = true
+        lastAutoOriginal = null
+        lastAutoCorrected = null
         if (keyboardView?.getShiftState() == ShiftState.ONCE) {
             keyboardView?.setShiftState(ShiftState.OFF)
         }
@@ -552,7 +577,6 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     override fun onShiftChanged(state: ShiftState) {
-        // Shift state automatically refreshes bottom row visibility inside AureliaKeyboardView
     }
 
     override fun onSpacebarDoubleTap() {
@@ -570,7 +594,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
     override fun onTactileEvent(kind: TactileFeedbackEngine.EventKind) {
         val view = keyboardView ?: return
-        tactile.perform(view, kind, settings.hapticLevel, settings.soundProfile)
+        tactile.perform(view, kind, settings.hapticLevel, settings.keySoundEnabled)
     }
 
     private fun applyAutoCapIfNeeded() {

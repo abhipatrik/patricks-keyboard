@@ -2,12 +2,10 @@ package com.aurelia.keyboard.ime
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -23,11 +21,12 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Hardware-accelerated 120Hz custom keyboard canvas combining:
- * - Authentic iPhone Pro keycap geometry, specular catchlights, and teardrop press popups
- * - Fluid Gboard glide-typing luminous Bezier ribbon
- * - Spacebar haptic trackpad cursor scrubbing
- * - Long-press diacritic pill picker & accelerated backspace hold
+ * High-precision flat minimalist keyboard canvas featuring:
+ * - True FIFO multi-touch fast typing (prevents swapped/dropped/wrong neighbor keys!)
+ * - Smart Glide guard (never triggers accidentally during two-thumb typing)
+ * - Pure flat matte finish (zero 3D bevels, zero top lines, zero corner hint symbols)
+ * - Smooth auto-hiding flat key press popup
+ * - Independent comma, emoji, and full stop toggles (with optional reveal-on-Shift)
  */
 class AureliaKeyboardView(context: Context) : View(context) {
 
@@ -46,7 +45,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
 
     var listener: Listener? = null
 
-    private var theme: AureliaThemeSpec = AureliaThemes.CHAMPAGNE_GOLD
+    private var theme: AureliaThemeSpec = AureliaThemes.SYSTEM_ADAPTIVE
     private var settings: AureliaSettings = AureliaSettings()
     private var mode: KeyboardMode = KeyboardMode.ALPHA
     private var shiftState: ShiftState = ShiftState.OFF
@@ -60,23 +59,20 @@ class AureliaKeyboardView(context: Context) : View(context) {
     private val pressProgress = mutableMapOf<String, Float>()
     private var lastFrameTime = 0L
 
-    // Active pointer tracking
-    private val activeKeys = mutableMapOf<Int, KeyModel>()
+    // Per-pointer FIFO fast-typing tracker (fixes swapped/wrong/dropped taps!)
+    private val pointerKeys = LinkedHashMap<Int, KeyModel>()
+    private val committedPointers = HashSet<Int>()
     private var primaryPointerId = -1
     private var downX = 0f
     private var downY = 0f
-    private var downKey: KeyModel? = null
     private var lastTapSpaceTime = 0L
     private var lastTapShiftTime = 0L
 
-    // Popup & accent picker state (with guaranteed auto-hide failsafe)
+    // Popup state (with guaranteed auto-hide failsafe)
     private var popupKey: KeyModel? = null
     private var popupAlpha = 0f
-    private var accentOptions: List<String> = emptyList()
-    private var selectedAccentIndex = 0
-    private var isShowingAccents = false
 
-    // Spacebar trackpad mode
+    // Spacebar trackpad state
     private var isTrackpadActive = false
     private var trackpadLastX = 0f
     private var trackpadAccumulator = 0f
@@ -87,42 +83,30 @@ class AureliaKeyboardView(context: Context) : View(context) {
     private val glideTrail = mutableListOf<TrailPoint>()
     private var isGliding = false
 
-    // Handlers for long-press accents, trackpad activation, repeating backspace, and auto-hide popup
     private val handler = Handler(Looper.getMainLooper())
     private var backspaceRepeatCount = 0
 
     private val popupDismissRunnable = Runnable {
-        if (!isShowingAccents) {
-            popupKey = null
-            popupAlpha = 0f
-            invalidate()
-        }
+        popupKey = null
+        popupAlpha = 0f
+        invalidate()
     }
 
-    private val longPressRunnable = Runnable {
-        val k = downKey ?: return@Runnable
-        when {
-            k.kind == KeyKind.SPACE && settings.enableSpaceTrackpad -> {
-                isTrackpadActive = true
-                trackpadLastX = downX
-                trackpadAccumulator = 0f
-                listener?.onTactileEvent(TactileFeedbackEngine.EventKind.SPACE)
-                invalidate()
-            }
-            k.alternates.isNotEmpty() && !isGliding -> {
-                handler.removeCallbacks(popupDismissRunnable)
-                accentOptions = k.alternates
-                selectedAccentIndex = 0
-                isShowingAccents = true
-                listener?.onTactileEvent(TactileFeedbackEngine.EventKind.TICK)
-                invalidate()
-            }
+    private val spaceTrackpadRunnable = Runnable {
+        val k = pointerKeys[primaryPointerId] ?: return@Runnable
+        if (k.kind == KeyKind.SPACE && settings.enableSpaceTrackpad && !committedPointers.contains(primaryPointerId)) {
+            isTrackpadActive = true
+            trackpadLastX = downX
+            trackpadAccumulator = 0f
+            popupKey = null
+            listener?.onTactileEvent(TactileFeedbackEngine.EventKind.TICK)
+            invalidate()
         }
     }
 
     private val backspaceRepeatRunnable = object : Runnable {
         override fun run() {
-            val k = downKey
+            val k = pointerKeys[primaryPointerId]
             if (k?.kind == KeyKind.BACKSPACE) {
                 backspaceRepeatCount++
                 if (backspaceRepeatCount >= 8) {
@@ -131,37 +115,22 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     listener?.onBackspace()
                 }
                 listener?.onTactileEvent(TactileFeedbackEngine.EventKind.TICK)
-                val nextDelay = if (backspaceRepeatCount >= 8) 95L else 58L
-                handler.postDelayed(this, nextDelay)
+                handler.postDelayed(this, if (backspaceRepeatCount >= 8) 95L else 55L)
             }
         }
     }
 
-    // Reusable drawing objects (zero allocation in onDraw!)
     private val density = resources.displayMetrics.density
     private val dp: (Float) -> Float = { it * density }
 
     private val trayPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val trayBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val keyFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val keyLipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val keyShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val keyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val specularPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val innerSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     }
     private val modTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    }
-    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.RIGHT
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -171,14 +140,12 @@ class AureliaKeyboardView(context: Context) : View(context) {
     }
     private val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val popupFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val popupBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val popupShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val trackpadOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tempRect = RectF()
     private val tempPath = Path()
@@ -225,7 +192,16 @@ class AureliaKeyboardView(context: Context) : View(context) {
     }
 
     private fun rebuildLayout() {
-        rows = KeyboardLayouts.buildRows(mode, settings.showNumberRow, shiftState, returnLabel)
+        rows = KeyboardLayouts.buildRows(
+            mode = mode,
+            includeNumberRow = settings.showNumberRow,
+            shiftState = shiftState,
+            returnLabel = returnLabel,
+            showCommaKey = settings.showCommaKey,
+            showEmojiKey = settings.showEmojiKey,
+            showPeriodKey = settings.showPeriodKey,
+            revealHiddenOnShift = settings.revealHiddenOnShift
+        )
         if (width > 0 && height > 0) {
             computeBounds(width.toFloat(), height.toFloat())
         }
@@ -267,7 +243,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
             val y = topPad + rIdx * (rowH + rowGap)
             val totalWeight = row.sumOf { it.weight.toDouble() }.toFloat()
 
-            // Authentic iOS middle row indentation for 9-key home row (asdfghjkl)
+            // Authentic iOS home-row inset for 9-key row (asdfghjkl)
             val extraRowInset = if (mode == KeyboardMode.ALPHA && row.size == 9) {
                 innerW * 0.048f
             } else {
@@ -278,7 +254,8 @@ class AureliaKeyboardView(context: Context) : View(context) {
 
             row.forEach { key ->
                 val kw = usableW * (key.weight / totalWeight)
-                key.bounds.set(curX, y - rowGap * 0.42f, curX + kw, y + rowH + rowGap * 0.42f)
+                // Clean non-overlapping touch hit-box per key
+                key.bounds.set(curX, y - rowGap * 0.48f, curX + kw, y + rowH + rowGap * 0.48f)
                 key.drawRect.set(curX + hGap * 0.5f, y, curX + kw - hGap * 0.5f, y + rowH)
                 if (key.kind == KeyKind.LETTER) {
                     keyCenters[key.id.lowercase()] = PointF(key.drawRect.centerX(), key.drawRect.centerY())
@@ -298,11 +275,10 @@ class AureliaKeyboardView(context: Context) : View(context) {
         lastFrameTime = now
         var needsNextFrame = false
 
-        // 1. Clean flat luxury tray backdrop gradient (no top border line)
-        trayPaint.shader = LinearGradient(0f, 0f, 0f, h, theme.trayTop, theme.trayBottom, Shader.TileMode.CLAMP)
+        // 1. Flat tray fill (no top line)
+        trayPaint.color = theme.trayTop
         canvas.drawRect(0f, 0f, w, h, trayPaint)
 
-        // Smooth trackpad fade animation
         val targetFade = if (isTrackpadActive) 1f else 0f
         if (abs(trackpadFade - targetFade) > 0.01f) {
             trackpadFade += (targetFade - trackpadFade) * min(1f, dt * 12f)
@@ -311,14 +287,14 @@ class AureliaKeyboardView(context: Context) : View(context) {
             trackpadFade = targetFade
         }
 
-        // 2. Render every keycap with flat ultra-clean minimalist finish
+        // 2. Render pure flat keycaps
         val radius = dp(settings.cornerRadiusDp)
         for (row in rows) {
             for (key in row) {
-                val isPressed = activeKeys.values.any { it.id == key.id } || downKey?.id == key.id
+                val isPressed = pointerKeys.values.any { it.id == key.id }
                 val cur = pressProgress[key.id] ?: 0f
                 val target = if (isPressed) 1f else 0f
-                val speed = if (isPressed) 30f else 18f
+                val speed = if (isPressed) 32f else 20f
                 val next = cur + (target - cur) * min(1f, dt * speed)
                 if (abs(next - target) > 0.008f) {
                     pressProgress[key.id] = next
@@ -330,7 +306,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
             }
         }
 
-        // 3. Spacebar trackpad frosted glass dim overlay when scrubbing cursor
+        // 3. Spacebar trackpad overlay
         if (trackpadFade > 0.02f) {
             val alpha = (trackpadFade * 215).toInt().coerceIn(0, 225)
             trackpadOverlayPaint.color = (theme.trackpadOverlay and 0x00FFFFFF) or (alpha shl 24)
@@ -341,7 +317,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
             canvas.drawText("‹   Precision Cursor   ›", w * 0.5f, h * 0.52f, modTextPaint)
         }
 
-        // 4. Luminous Gboard-style Glide Typing Bezier ribbon
+        // 4. Glide typing ribbon
         if (glideTrail.isNotEmpty()) {
             val cutoff = now - 360L
             glideTrail.removeAll { it.timeMs < cutoff }
@@ -351,29 +327,26 @@ class AureliaKeyboardView(context: Context) : View(context) {
             }
         }
 
-        // 5. Floating iOS-style teardrop key popup or horizontal accent pill picker
+        // 5. Flat auto-hiding key press popup
         val pKey = popupKey
-        if (pKey != null && !isTrackpadActive && !isGliding) {
-            if (isShowingAccents && accentOptions.isNotEmpty()) {
-                popupAlpha = 1f
-                drawAccentPicker(canvas, pKey)
-            } else if (settings.showKeyPopup && (pKey.kind == KeyKind.LETTER || pKey.kind == KeyKind.SYMBOL || pKey.kind == KeyKind.NUMBER)) {
-                val targetAlpha = if (downKey != null) 1f else 0f
-                if (targetAlpha == 0f) {
-                    popupAlpha -= dt * 11f
-                    if (popupAlpha <= 0.02f) {
-                        popupAlpha = 0f
-                        popupKey = null
-                    } else {
-                        needsNextFrame = true
-                        canvas.saveLayerAlpha(null, (popupAlpha * 255).toInt().coerceIn(0, 255))
-                        drawTeardropPopup(canvas, pKey)
-                        canvas.restore()
-                    }
+        if (pKey != null && !isTrackpadActive && !isGliding && settings.showKeyPopup &&
+            (pKey.kind == KeyKind.LETTER || pKey.kind == KeyKind.SYMBOL || pKey.kind == KeyKind.NUMBER)
+        ) {
+            val stillHolding = pointerKeys.values.any { it.id == pKey.id }
+            if (!stillHolding) {
+                popupAlpha -= dt * 12f
+                if (popupAlpha <= 0.02f) {
+                    popupAlpha = 0f
+                    popupKey = null
                 } else {
-                    popupAlpha = 1f
-                    drawTeardropPopup(canvas, pKey)
+                    needsNextFrame = true
+                    canvas.saveLayerAlpha(null, (popupAlpha * 255).toInt().coerceIn(0, 255))
+                    drawFlatPopup(canvas, pKey)
+                    canvas.restore()
                 }
+            } else {
+                popupAlpha = 1f
+                drawFlatPopup(canvas, pKey)
             }
         } else {
             popupAlpha = 0f
@@ -388,39 +361,33 @@ class AureliaKeyboardView(context: Context) : View(context) {
 
     private fun drawKeycap(canvas: Canvas, key: KeyModel, press: Float, baseRadius: Float) {
         val r = tempRect
-        val inset = dp(0.9f) * press
-
+        val inset = dp(0.85f) * press
         r.set(
             key.drawRect.left + inset,
-            key.drawRect.top + inset * 0.6f,
+            key.drawRect.top + inset * 0.55f,
             key.drawRect.right - inset,
-            key.drawRect.bottom - inset * 0.6f
+            key.drawRect.bottom - inset * 0.55f
         )
         val radius = min(max(baseRadius, dp(7.5f)), r.height() * 0.28f)
-
         val isReturn = key.kind == KeyKind.RETURN
         val isShiftActive = key.kind == KeyKind.SHIFT && shiftState != ShiftState.OFF
 
         val fillColor = when {
-            isReturn -> if (press > 0.35f) blendColor(theme.accentStart, theme.accentEnd, 0.65f) else theme.accentStart
+            isReturn -> if (press > 0.35f) blendColor(theme.accentStart, 0xFF000000.toInt(), 0.16f) else theme.accentStart
             isShiftActive -> theme.modActiveTop
             key.isModifier -> if (press > 0.35f) theme.modPressedTop else theme.modTop
             else -> if (press > 0.35f) theme.keyPressedTop else theme.keyTop
         }
 
-        // Flat, pure satin matte keycap (zero 3D lip, zero drop shadow, zero top line)
-        keyFillPaint.shader = null
         keyFillPaint.color = fillColor
         canvas.drawRoundRect(r, radius, radius, keyFillPaint)
 
-        // Dim letters slightly during spacebar trackpad mode
         val glyphAlpha = if (isTrackpadActive && key.kind != KeyKind.SPACE) {
             ((1f - trackpadFade * 0.85f) * 255).toInt().coerceIn(30, 255)
         } else {
             255
         }
 
-        // Primary key glyph / custom vector icon (zero corner hint symbols)
         val cx = r.centerX()
         val cy = r.centerY()
         when (key.kind) {
@@ -442,7 +409,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
             }
             KeyKind.MODE_SWITCH -> {
-                modTextPaint.textSize = dp(12.8f)
+                modTextPaint.textSize = dp(12.6f)
                 modTextPaint.color = (theme.modText and 0x00FFFFFF) or (glyphAlpha shl 24)
                 val fm = modTextPaint.fontMetrics
                 canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
@@ -464,7 +431,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
 
     private fun drawShiftIcon(canvas: Canvas, cx: Float, cy: Float, active: Boolean, alpha: Int) {
         val color = ((if (active) theme.modActiveText else theme.modText) and 0x00FFFFFF) or (alpha shl 24)
-        val s = dp(8.8f)
+        val s = dp(8.4f)
         tempPath.reset()
         tempPath.moveTo(cx, cy - s * 1.05f)
         tempPath.lineTo(cx + s * 1.05f, cy + s * 0.05f)
@@ -479,14 +446,13 @@ class AureliaKeyboardView(context: Context) : View(context) {
             iconFillPaint.color = color
             canvas.drawPath(tempPath, iconFillPaint)
             if (shiftState == ShiftState.LOCKED) {
-                canvas.drawLine(cx - s * 0.5f, cy + s * 1.25f, cx + s * 0.5f, cy + s * 1.25f, iconPaint.apply {
-                    this.color = color
-                    strokeWidth = dp(2.0f)
-                })
+                iconPaint.color = color
+                iconPaint.strokeWidth = dp(2.0f)
+                canvas.drawLine(cx - s * 0.5f, cy + s * 1.25f, cx + s * 0.5f, cy + s * 1.25f, iconPaint)
             }
         } else {
             iconPaint.color = color
-            iconPaint.strokeWidth = dp(1.75f)
+            iconPaint.strokeWidth = dp(1.7f)
             canvas.drawPath(tempPath, iconPaint)
         }
     }
@@ -494,20 +460,20 @@ class AureliaKeyboardView(context: Context) : View(context) {
     private fun drawBackspaceIcon(canvas: Canvas, cx: Float, cy: Float, alpha: Int) {
         val color = (theme.modText and 0x00FFFFFF) or (alpha shl 24)
         iconPaint.color = color
-        iconPaint.strokeWidth = dp(1.7f)
-        val w = dp(10.5f)
-        val h = dp(7.4f)
+        iconPaint.strokeWidth = dp(1.65f)
+        val w = dp(10.0f)
+        val h = dp(7.0f)
         tempPath.reset()
-        tempPath.moveTo(cx - w * 1.1f, cy)
-        tempPath.lineTo(cx - w * 0.45f, cy - h)
-        tempPath.lineTo(cx + w * 0.95f, cy - h)
-        tempPath.lineTo(cx + w * 0.95f, cy + h)
-        tempPath.lineTo(cx - w * 0.45f, cy + h)
+        tempPath.moveTo(cx - w * 1.08f, cy)
+        tempPath.lineTo(cx - w * 0.42f, cy - h)
+        tempPath.lineTo(cx + w * 0.92f, cy - h)
+        tempPath.lineTo(cx + w * 0.92f, cy + h)
+        tempPath.lineTo(cx - w * 0.42f, cy + h)
         tempPath.close()
         canvas.drawPath(tempPath, iconPaint)
 
         val xOff = cx + w * 0.22f
-        val xSize = dp(3.0f)
+        val xSize = dp(2.8f)
         canvas.drawLine(xOff - xSize, cy - xSize, xOff + xSize, cy + xSize, iconPaint)
         canvas.drawLine(xOff + xSize, cy - xSize, xOff - xSize, cy + xSize, iconPaint)
     }
@@ -515,13 +481,12 @@ class AureliaKeyboardView(context: Context) : View(context) {
     private fun drawEmojiIcon(canvas: Canvas, cx: Float, cy: Float, alpha: Int) {
         val color = (theme.modText and 0x00FFFFFF) or (alpha shl 24)
         iconPaint.color = color
-        iconPaint.strokeWidth = dp(1.6f)
-        val r = dp(8.8f)
-        canvas.drawCircle(cx, cy, r, iconPaint)
+        iconPaint.strokeWidth = dp(1.55f)
+        canvas.drawCircle(cx, cy, dp(8.4f), iconPaint)
         iconFillPaint.color = color
-        canvas.drawCircle(cx - dp(2.8f), cy - dp(2.1f), dp(1.1f), iconFillPaint)
-        canvas.drawCircle(cx + dp(2.8f), cy - dp(2.1f), dp(1.1f), iconFillPaint)
-        tempRect.set(cx - dp(4.2f), cy - dp(1.6f), cx + dp(4.2f), cy + dp(4.4f))
+        canvas.drawCircle(cx - dp(2.7f), cy - dp(2.0f), dp(1.05f), iconFillPaint)
+        canvas.drawCircle(cx + dp(2.7f), cy - dp(2.0f), dp(1.05f), iconFillPaint)
+        tempRect.set(cx - dp(4.0f), cy - dp(1.5f), cx + dp(4.0f), cy + dp(4.2f))
         canvas.drawArc(tempRect, 20f, 140f, false, iconPaint)
     }
 
@@ -530,86 +495,37 @@ class AureliaKeyboardView(context: Context) : View(context) {
         for (i in 1 until count) {
             val prev = glideTrail[i - 1]
             val curr = glideTrail[i]
-            val age = (now - curr.timeMs).toFloat() / 360f
-            val life = (1f - age).coerceIn(0f, 1f)
+            val life = (1f - (now - curr.timeMs).toFloat() / 360f).coerceIn(0f, 1f)
             val progress = i.toFloat() / count
-            val widthPx = dp(2.2f + progress * 6.8f) * life
-
+            val widthPx = dp(2.0f + progress * 6.0f) * life
             val color = blendColor(theme.glideStart, theme.glideEnd, progress)
-            // Soft outer halo
-            glidePaint.color = (color and 0x00FFFFFF) or (((life * 75).toInt()) shl 24)
-            glidePaint.strokeWidth = widthPx * 2.1f
-            canvas.drawLine(prev.x, prev.y, curr.x, curr.y, glidePaint)
-            // Luminous inner ribbon core
-            glidePaint.color = (color and 0x00FFFFFF) or (((life * 225).toInt()) shl 24)
+            glidePaint.color = (color and 0x00FFFFFF) or (((life * 220).toInt()) shl 24)
             glidePaint.strokeWidth = widthPx
             canvas.drawLine(prev.x, prev.y, curr.x, curr.y, glidePaint)
         }
     }
 
-    private fun drawTeardropPopup(canvas: Canvas, key: KeyModel) {
+    private fun drawFlatPopup(canvas: Canvas, key: KeyModel) {
         val kr = key.drawRect
-        val popW = max(kr.width() * 1.42f, dp(44f))
-        val popH = dp(48f)
+        val popW = max(kr.width() * 1.40f, dp(42f))
+        val popH = dp(46f)
         val cx = kr.centerX().coerceIn(popW * 0.5f + dp(4f), width - popW * 0.5f - dp(4f))
         val popTop = (kr.top - popH - dp(6f)).coerceAtLeast(dp(2f))
         val popRect = RectF(cx - popW * 0.5f, popTop, cx + popW * 0.5f, popTop + popH)
-        val rad = dp(12f)
+        val rad = dp(11f)
 
-        // Subtle soft shadow
         popupShadowPaint.color = theme.popupShadow
         canvas.drawRoundRect(
             RectF(popRect.left, popRect.top + dp(3f), popRect.right, popRect.bottom + dp(3f)),
             rad, rad, popupShadowPaint
         )
-
-        // Flat solid clean bubble (no border line, no gradient emboss)
-        popupFillPaint.shader = null
         popupFillPaint.color = theme.popupTop
         canvas.drawRoundRect(popRect, rad, rad, popupFillPaint)
 
-        glyphPaint.textSize = dp(27f)
+        glyphPaint.textSize = dp(26f)
         glyphPaint.color = theme.popupText
         val fm = glyphPaint.fontMetrics
         canvas.drawText(key.label, cx, popRect.centerY() - (fm.ascent + fm.descent) * 0.5f, glyphPaint)
-    }
-
-    private fun drawAccentPicker(canvas: Canvas, key: KeyModel) {
-        val count = accentOptions.size
-        val cellW = dp(36f)
-        val pillW = cellW * count + dp(10f)
-        val pillH = dp(48f)
-        val startX = (key.drawRect.centerX() - pillW * 0.5f)
-            .coerceIn(dp(6f), (width - pillW - dp(6f)).coerceAtLeast(dp(6f)))
-        val topY = (key.drawRect.top - pillH - dp(8f)).coerceAtLeast(dp(2f))
-        val pillRect = RectF(startX, topY, startX + pillW, topY + pillH)
-
-        // Shadow
-        popupShadowPaint.color = theme.popupShadow
-        canvas.drawRoundRect(
-            RectF(pillRect.left, pillRect.top + dp(4f), pillRect.right, pillRect.bottom + dp(4f)),
-            dp(14f), dp(14f), popupShadowPaint
-        )
-        popupFillPaint.shader = LinearGradient(0f, pillRect.top, 0f, pillRect.bottom, theme.popupTop, theme.popupBottom, Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(pillRect, dp(14f), dp(14f), popupFillPaint)
-        popupBorderPaint.strokeWidth = dp(1f)
-        popupBorderPaint.color = theme.popupBorder
-        canvas.drawRoundRect(pillRect, dp(14f), dp(14f), popupBorderPaint)
-
-        accentOptions.forEachIndexed { idx, opt ->
-            val cellLeft = startX + dp(5f) + idx * cellW
-            val cellRect = RectF(cellLeft, topY + dp(5f), cellLeft + cellW, topY + pillH - dp(5f))
-            if (idx == selectedAccentIndex) {
-                glowPaint.color = theme.accentStart
-                canvas.drawRoundRect(cellRect, dp(10f), dp(10f), glowPaint)
-                glyphPaint.color = theme.accentText
-            } else {
-                glyphPaint.color = theme.popupText
-            }
-            glyphPaint.textSize = dp(20f)
-            val fm = glyphPaint.fontMetrics
-            canvas.drawText(opt, cellRect.centerX(), cellRect.centerY() - (fm.ascent + fm.descent) * 0.5f, glyphPaint)
-        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -620,46 +536,34 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 val y = event.y
                 val key = findKeyAt(x, y) ?: return true
 
+                pointerKeys.clear()
+                committedPointers.clear()
                 primaryPointerId = pid
-                activeKeys[pid] = key
-                downKey = key
+                pointerKeys[pid] = key
                 downX = x
                 downY = y
                 popupKey = key
-                isShowingAccents = false
                 isTrackpadActive = false
                 isGliding = false
                 backspaceRepeatCount = 0
 
-                listener?.onTactileEvent(
-                    when (key.kind) {
-                        KeyKind.SPACE -> TactileFeedbackEngine.EventKind.SPACE
-                        KeyKind.BACKSPACE -> TactileFeedbackEngine.EventKind.BACKSPACE
-                        KeyKind.RETURN -> TactileFeedbackEngine.EventKind.RETURN
-                        else -> TactileFeedbackEngine.EventKind.KEY
-                    }
-                )
-
-                handler.removeCallbacks(longPressRunnable)
+                handler.removeCallbacks(spaceTrackpadRunnable)
                 handler.removeCallbacks(backspaceRepeatRunnable)
                 handler.removeCallbacks(popupDismissRunnable)
-                // Failsafe auto-hide if a touch sequence is ever interrupted
-                if (key.alternates.isEmpty()) {
-                    handler.postDelayed(popupDismissRunnable, 420L)
-                }
+                handler.postDelayed(popupDismissRunnable, 420L)
+
+                fireFeedbackFor(key)
 
                 when (key.kind) {
                     KeyKind.BACKSPACE -> {
                         listener?.onBackspace()
+                        committedPointers.add(pid)
                         handler.postDelayed(backspaceRepeatRunnable, 360L)
                     }
                     KeyKind.SPACE -> {
-                        handler.postDelayed(longPressRunnable, 280L)
+                        handler.postDelayed(spaceTrackpadRunnable, 270L)
                     }
                     else -> {
-                        if (key.alternates.isNotEmpty()) {
-                            handler.postDelayed(longPressRunnable, 390L)
-                        }
                         if (settings.enableGlideTyping && key.kind == KeyKind.LETTER) {
                             glideTrail.clear()
                             glideTrail.add(TrailPoint(x, y, SystemClock.uptimeMillis()))
@@ -671,18 +575,37 @@ class AureliaKeyboardView(context: Context) : View(context) {
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
-                // Multi-touch fast rollover support
+                // CRITICAL FAST-TYPING FIX:
+                // Commit all earlier uncommitted pointers FIRST in strict FIFO order
+                // so rapid two-thumb typing NEVER swaps or drops letters!
+                handler.removeCallbacks(spaceTrackpadRunnable)
+                handler.removeCallbacks(popupDismissRunnable)
+                isGliding = false
+                glideTrail.clear()
+
+                val toFlush = pointerKeys.entries
+                    .filter { it.key !in committedPointers && it.value.kind != KeyKind.BACKSPACE }
+                    .toList()
+                for ((oldPid, oldKey) in toFlush) {
+                    committedPointers.add(oldPid)
+                    if (!isTrackpadActive) {
+                        commitKey(oldKey)
+                    }
+                }
+
                 val idx = event.actionIndex
                 val pid = event.getPointerId(idx)
-                val key = findKeyAt(event.getX(idx), event.getY(idx))
-                if (key != null) {
-                    activeKeys[pid] = key
-                    listener?.onTactileEvent(TactileFeedbackEngine.EventKind.KEY)
-                    if (key.kind == KeyKind.LETTER || key.kind == KeyKind.SYMBOL || key.kind == KeyKind.NUMBER) {
-                        listener?.onKeyOutput(key.output)
-                    }
-                    invalidate()
+                val key = findKeyAt(event.getX(idx), event.getY(idx)) ?: return true
+                pointerKeys[pid] = key
+                primaryPointerId = pid
+                popupKey = key
+                fireFeedbackFor(key)
+
+                if (key.kind == KeyKind.BACKSPACE) {
+                    listener?.onBackspace()
+                    committedPointers.add(pid)
                 }
+                invalidate()
                 return true
             }
 
@@ -691,6 +614,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 if (pIdx < 0) return true
                 val x = event.getX(pIdx)
                 val y = event.getY(pIdx)
+                val activeKey = pointerKeys[primaryPointerId] ?: return true
 
                 if (isTrackpadActive) {
                     val delta = x - trackpadLastX
@@ -706,27 +630,12 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     return true
                 }
 
-                if (isShowingAccents && accentOptions.isNotEmpty()) {
-                    val cellW = dp(36f)
-                    val pillW = cellW * accentOptions.size + dp(10f)
-                    val startX = (downKey!!.drawRect.centerX() - pillW * 0.5f)
-                        .coerceIn(dp(6f), (width - pillW - dp(6f)).coerceAtLeast(dp(6f)))
-                    val rel = ((x - startX - dp(5f)) / cellW).toInt()
-                    val clamped = rel.coerceIn(0, accentOptions.lastIndex)
-                    if (clamped != selectedAccentIndex) {
-                        selectedAccentIndex = clamped
-                        listener?.onTactileEvent(TactileFeedbackEngine.EventKind.TICK)
-                        invalidate()
-                    }
-                    return true
-                }
-
-                val dist = hypot(x - downX, y - downY)
-
-                // Instant horizontal slide on Spacebar activates precision cursor trackpad
-                if (downKey?.kind == KeyKind.SPACE && settings.enableSpaceTrackpad && abs(x - downX) > dp(16f)) {
-                    handler.removeCallbacks(longPressRunnable)
-                    handler.removeCallbacks(popupDismissRunnable)
+                // Spacebar horizontal slide activates cursor trackpad (single pointer only)
+                if (event.pointerCount == 1 && activeKey.kind == KeyKind.SPACE &&
+                    settings.enableSpaceTrackpad && !committedPointers.contains(primaryPointerId) &&
+                    abs(x - downX) > dp(18f)
+                ) {
+                    handler.removeCallbacks(spaceTrackpadRunnable)
                     popupKey = null
                     isTrackpadActive = true
                     trackpadLastX = x
@@ -736,81 +645,86 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     return true
                 }
 
-                // Activate Gboard Glide Typing ribbon when dragging across letters
-                if (settings.enableGlideTyping && downKey?.kind == KeyKind.LETTER && dist > dp(16f)) {
-                    handler.removeCallbacks(longPressRunnable)
-                    handler.removeCallbacks(popupDismissRunnable)
-                    isGliding = true
-                    popupKey = null
-                    glideTrail.add(TrailPoint(x, y, SystemClock.uptimeMillis()))
-                    invalidate()
-                    return true
-                }
-
-                // Slide-to-change target key cleanly when not gliding
-                if (!isGliding && downKey?.kind != KeyKind.BACKSPACE) {
-                    val overKey = findKeyAt(x, y)
-                    if (overKey != null && overKey.id != downKey?.id && overKey.kind == KeyKind.LETTER) {
-                        activeKeys[primaryPointerId] = overKey
-                        popupKey = overKey
-                        downKey = overKey
+                // Smart Glide Guard: ONLY enter glide for single finger moving clearly (>34dp)
+                // across onto a DIFFERENT letter key (prevents accidental fast-typing misfires!)
+                if (settings.enableGlideTyping &&
+                    event.pointerCount == 1 &&
+                    activeKey.kind == KeyKind.LETTER &&
+                    !committedPointers.contains(primaryPointerId)
+                ) {
+                    val dist = hypot(x - downX, y - downY)
+                    if (isGliding) {
+                        glideTrail.add(TrailPoint(x, y, SystemClock.uptimeMillis()))
                         invalidate()
+                        return true
+                    } else if (dist > dp(34f)) {
+                        val over = findKeyAt(x, y)
+                        if (over != null && over.kind == KeyKind.LETTER && over.id != activeKey.id) {
+                            handler.removeCallbacks(popupDismissRunnable)
+                            isGliding = true
+                            popupKey = null
+                            glideTrail.add(TrailPoint(x, y, SystemClock.uptimeMillis()))
+                            invalidate()
+                            return true
+                        }
                     }
                 }
                 return true
             }
 
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                handler.removeCallbacks(longPressRunnable)
-                handler.removeCallbacks(backspaceRepeatRunnable)
-                handler.removeCallbacks(popupDismissRunnable)
-
-                val key = downKey
-                val wasTrackpad = isTrackpadActive
-                val wasAccents = isShowingAccents
-                val wasGliding = isGliding
-
-                if (event.actionMasked == MotionEvent.ACTION_UP && key != null) {
-                    when {
-                        wasTrackpad -> {
-                            // Cursor already moved live during drag
-                        }
-                        wasAccents && accentOptions.isNotEmpty() -> {
-                            listener?.onKeyOutput(accentOptions[selectedAccentIndex])
-                        }
-                        wasGliding && glideTrail.size >= 3 -> {
-                            val pts = glideTrail.map { PointF(it.x, it.y) }
-                            listener?.onGlideWord(pts, keyCenters.toMap(), keyUnitWidth)
-                        }
-                        else -> handleSingleKeyCommit(key)
-                    }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val idx = event.actionIndex
+                val pid = event.getPointerId(idx)
+                val key = pointerKeys.remove(pid)
+                if (key != null && !committedPointers.remove(pid) && !isTrackpadActive && !isGliding) {
+                    commitKey(key)
                 }
-
-                activeKeys.clear()
-                primaryPointerId = -1
-                downKey = null
-                isTrackpadActive = false
-                isShowingAccents = false
-                isGliding = false
-                accentOptions = emptyList()
-                if (event.actionMasked == MotionEvent.ACTION_CANCEL || wasAccents || wasGliding || wasTrackpad) {
+                if (pid == primaryPointerId) {
+                    handler.removeCallbacks(spaceTrackpadRunnable)
+                    handler.removeCallbacks(backspaceRepeatRunnable)
                     popupKey = null
                     popupAlpha = 0f
-                } else {
-                    // Brief graceful auto-dismiss backup so popup never lingers
-                    handler.postDelayed(popupDismissRunnable, 95L)
                 }
                 invalidate()
                 return true
             }
 
-            MotionEvent.ACTION_POINTER_UP -> {
-                val pid = event.getPointerId(event.actionIndex)
-                activeKeys.remove(pid)
-                if (pid == primaryPointerId) {
-                    handler.removeCallbacks(popupDismissRunnable)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(spaceTrackpadRunnable)
+                handler.removeCallbacks(backspaceRepeatRunnable)
+                handler.removeCallbacks(popupDismissRunnable)
+
+                val wasTrackpad = isTrackpadActive
+                val wasGliding = isGliding
+
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    when {
+                        wasTrackpad -> Unit
+                        wasGliding && glideTrail.size >= 2 -> {
+                            val pts = glideTrail.map { PointF(it.x, it.y) }
+                            listener?.onGlideWord(pts, keyCenters.toMap(), keyUnitWidth)
+                        }
+                        else -> {
+                            for ((pid, k) in pointerKeys.entries) {
+                                if (pid !in committedPointers) {
+                                    commitKey(k)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                pointerKeys.clear()
+                committedPointers.clear()
+                primaryPointerId = -1
+                isTrackpadActive = false
+                isGliding = false
+
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL || wasGliding || wasTrackpad) {
                     popupKey = null
                     popupAlpha = 0f
+                } else {
+                    handler.postDelayed(popupDismissRunnable, 90L)
                 }
                 invalidate()
                 return true
@@ -819,26 +733,21 @@ class AureliaKeyboardView(context: Context) : View(context) {
         return super.onTouchEvent(event)
     }
 
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        if (!hasWindowFocus) {
-            handler.removeCallbacksAndMessages(null)
-            activeKeys.clear()
-            downKey = null
-            popupKey = null
-            popupAlpha = 0f
-            isShowingAccents = false
-            isTrackpadActive = false
-            invalidate()
+    private fun fireFeedbackFor(key: KeyModel) {
+        val kind = when (key.kind) {
+            KeyKind.SPACE -> TactileFeedbackEngine.EventKind.SPACE
+            KeyKind.BACKSPACE -> TactileFeedbackEngine.EventKind.BACKSPACE
+            KeyKind.RETURN -> TactileFeedbackEngine.EventKind.RETURN
+            KeyKind.SHIFT, KeyKind.MODE_SWITCH, KeyKind.EMOJI -> TactileFeedbackEngine.EventKind.MODIFIER
+            else -> TactileFeedbackEngine.EventKind.KEY
         }
+        listener?.onTactileEvent(kind)
     }
 
-    private fun handleSingleKeyCommit(key: KeyModel) {
+    private fun commitKey(key: KeyModel) {
         val now = SystemClock.uptimeMillis()
         when (key.kind) {
-            KeyKind.LETTER, KeyKind.SYMBOL, KeyKind.NUMBER -> {
-                listener?.onKeyOutput(key.output)
-            }
+            KeyKind.LETTER, KeyKind.SYMBOL, KeyKind.NUMBER -> listener?.onKeyOutput(key.output)
             KeyKind.SPACE -> {
                 if (settings.doubleSpacePeriod && now - lastTapSpaceTime < 340L) {
                     lastTapSpaceTime = 0L
@@ -848,15 +757,9 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     listener?.onKeyOutput(" ")
                 }
             }
-            KeyKind.BACKSPACE -> {
-                // Already deleted on ACTION_DOWN for zero perceived latency
-            }
-            KeyKind.RETURN -> {
-                listener?.onReturn()
-            }
-            KeyKind.EMOJI -> {
-                listener?.onEmojiPanelRequested()
-            }
+            KeyKind.BACKSPACE -> Unit // Handled on ACTION_DOWN for zero latency
+            KeyKind.RETURN -> listener?.onReturn()
+            KeyKind.EMOJI -> listener?.onEmojiPanelRequested()
             KeyKind.SHIFT -> {
                 val next = when {
                     now - lastTapShiftTime < 320L && shiftState == ShiftState.ONCE -> ShiftState.LOCKED
@@ -885,9 +788,9 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 if (key.bounds.contains(x, y)) return key
             }
         }
-        // Fallback: nearest key center within horizontal row band
+        // Fallback only for near-edge taps within 14dp
         var closest: KeyModel? = null
-        var minDist = Float.MAX_VALUE
+        var minDist = dp(14f) * dp(14f) * 9f
         for (row in rows) {
             for (key in row) {
                 val dx = x - key.drawRect.centerX()
@@ -908,6 +811,20 @@ class AureliaKeyboardView(context: Context) : View(context) {
         val g = (((c1 shr 8) and 0xFF) * inv + ((c2 shr 8) and 0xFF) * t).toInt()
         val b = ((c1 and 0xFF) * inv + (c2 and 0xFF) * t).toInt()
         return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            handler.removeCallbacksAndMessages(null)
+            pointerKeys.clear()
+            committedPointers.clear()
+            popupKey = null
+            popupAlpha = 0f
+            isTrackpadActive = false
+            isGliding = false
+            invalidate()
+        }
     }
 
     override fun onDetachedFromWindow() {

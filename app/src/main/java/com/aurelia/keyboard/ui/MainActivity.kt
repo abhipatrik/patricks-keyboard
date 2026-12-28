@@ -72,7 +72,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.aurelia.keyboard.data.AureliaPreferences
 import com.aurelia.keyboard.data.HapticLevel
-import com.aurelia.keyboard.data.SoundProfile
 import com.aurelia.keyboard.ime.AureliaKeyboardView
 import com.aurelia.keyboard.ime.TactileFeedbackEngine
 import com.aurelia.keyboard.theme.AureliaThemeSpec
@@ -389,46 +388,36 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
 
         Spacer(Modifier.height(24.dp))
 
-        // 11 Studio Sound Profiles
-        SectionLabel("TYPING SOUND · 10 STUDIO PROFILES", mutedText)
+        // Single Authentic iPhone Keyboard Sound
+        SectionLabel("SOUND & HAPTICS", mutedText)
         Spacer(Modifier.height(10.dp))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(cardColor)
+                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
         ) {
-            items(SoundProfile.entries, key = { it.id }) { profile ->
-                val active = settings.soundProfile == profile
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (active) accent.copy(alpha = 0.16f) else cardColor)
-                        .border(1.dp, if (active) accent else cardBorder, RoundedCornerShape(14.dp))
-                        .clickable {
-                            prefs.update { it.copy(soundProfile = profile) }
-                            tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, profile)
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = profile.label,
-                        color = if (active) primaryText else mutedText,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
-                    )
-                    Text(
-                        text = profile.subtitle,
-                        color = mutedText,
-                        fontSize = 10.sp,
-                        maxLines = 1
-                    )
+            ToggleRow(
+                title = "iPhone Key Sound",
+                subtitle = "Authentic crisp iOS tock (zero-latency SoundPool)",
+                checked = settings.keySoundEnabled,
+                primaryColor = primaryText,
+                mutedColor = mutedText,
+                accent = accent
+            ) { enabled ->
+                prefs.update { it.copy(keySoundEnabled = enabled) }
+                if (enabled) {
+                    tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, true)
                 }
             }
         }
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(14.dp))
 
         // Haptic Weight Selector
-        SectionLabel("HAPTIC WEIGHT", mutedText)
+        SectionLabel("HAPTIC FEEDBACK (TAPTIC FEEL)", mutedText)
         Spacer(Modifier.height(10.dp))
         Row(
             modifier = Modifier
@@ -446,7 +435,7 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                         .border(1.dp, if (active) accent else cardBorder, RoundedCornerShape(12.dp))
                         .clickable {
                             prefs.update { it.copy(hapticLevel = level) }
-                            tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, level, SoundProfile.OFF)
+                            tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, level, false)
                         }
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center
@@ -517,8 +506,38 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
 
         Spacer(Modifier.height(24.dp))
 
+        // Separate Bottom Row Key Controls
+        SectionLabel("BOTTOM ROW KEYS", mutedText)
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(cardColor)
+                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+        ) {
+            ToggleRow("Show Comma (,)", "Display comma key left of spacebar", settings.showCommaKey, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(showCommaKey = it) }
+            }
+            RowDivider(cardBorder)
+            ToggleRow("Show Emoji Button", "Display emoji picker key on bottom row", settings.showEmojiKey, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(showEmojiKey = it) }
+            }
+            RowDivider(cardBorder)
+            ToggleRow("Show Full Stop (.)", "Display period key right of spacebar", settings.showPeriodKey, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(showPeriodKey = it) }
+            }
+            RowDivider(cardBorder)
+            ToggleRow("Reveal Hidden Keys on Shift", "Temporarily show hidden , emoji . when Shift is pressed", settings.revealHiddenOnShift, primaryText, mutedText, accent) {
+                prefs.update { s -> s.copy(revealHiddenOnShift = it) }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+
         // Layout & Intelligence Toggles
-        SectionLabel("LAYOUT & INTELLIGENCE", mutedText)
+        SectionLabel("INTELLIGENCE & LAYOUT", mutedText)
         Spacer(Modifier.height(10.dp))
         Column(
             modifier = Modifier
@@ -532,15 +551,11 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                 prefs.update { s -> s.copy(showSuggestionStrip = it) }
             }
             RowDivider(cardBorder)
-            ToggleRow("Hide Comma, Full Stop & Emoji", "Hidden by default; shown when Shift is pressed", settings.hideBottomSymbols, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(hideBottomSymbols = it) }
-            }
-            RowDivider(cardBorder)
-            ToggleRow("Auto-Correct on Space", "Automatically fix typos like Gboard", settings.autoCorrectOnSpace, primaryText, mutedText, accent) {
+            ToggleRow("Auto-Correct on Space", "Automatically fix typos (Backspace undoes)", settings.autoCorrectOnSpace, primaryText, mutedText, accent) {
                 prefs.update { s -> s.copy(autoCorrectOnSpace = it) }
             }
             RowDivider(cardBorder)
-            ToggleRow("Glide Typing", "Swipe smoothly across letters to type", settings.enableGlideTyping, primaryText, mutedText, accent) {
+            ToggleRow("Glide Typing", "Single-finger swipe across letters", settings.enableGlideTyping, primaryText, mutedText, accent) {
                 prefs.update { s -> s.copy(enableGlideTyping = it) }
             }
             RowDivider(cardBorder)

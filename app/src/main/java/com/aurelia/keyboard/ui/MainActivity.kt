@@ -12,8 +12,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,8 +47,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -64,8 +75,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -80,6 +93,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.aurelia.keyboard.BuildConfig
 import com.aurelia.keyboard.data.AureliaPreferences
+import com.aurelia.keyboard.data.ClipboardRetention
 import com.aurelia.keyboard.data.HapticLevel
 import com.aurelia.keyboard.ime.AureliaKeyboardView
 import com.aurelia.keyboard.ime.TactileFeedbackEngine
@@ -154,6 +168,8 @@ private fun PatricksKeyboardStudio(
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
+    var expandedGroup by remember { mutableStateOf<String?>("appearance") }
+    var clipboardItems by remember { mutableStateOf(prefs.getClipboardItems()) }
     val pendingAutoUpdate by autoUpdateTrigger.collectAsState()
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -248,6 +264,7 @@ private fun PatricksKeyboardStudio(
             if (event == Lifecycle.Event.ON_RESUME) {
                 enabled = isKeyboardEnabled(context)
                 selected = isKeyboardSelected(context)
+                clipboardItems = prefs.getClipboardItems()
                 val st = updateState
                 if (st is UpdateState.NeedsInstallPermission && AppUpdateManager.canInstallPackages(context)) {
                     updateState = UpdateState.ReadyToInstall(st.info, st.apkFile)
@@ -467,349 +484,577 @@ private fun PatricksKeyboardStudio(
             }
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(22.dp))
 
-        // Theme Categories (24 Themes across 5 categories!)
-        SectionLabel("THEMES · ${AureliaThemes.ALL.size} FINISHES", mutedText)
+        SectionLabel("SETTINGS", mutedText)
         Spacer(Modifier.height(10.dp))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(ThemeCategory.entries, key = { it.id }) { cat ->
-                val isCat = selectedCategory == cat
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(if (isCat) accent else cardColor)
-                        .border(1.dp, if (isCat) Color.Transparent else cardBorder, RoundedCornerShape(20.dp))
-                        .clickable { selectedCategory = cat }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = cat.label,
-                        color = if (isCat) activeTheme.accentText.toComposeColor() else mutedText,
-                        fontSize = 12.sp,
-                        fontWeight = if (isCat) FontWeight.SemiBold else FontWeight.Medium
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        val categoryThemes = remember(selectedCategory, context.resources.configuration.uiMode) {
-            AureliaThemes.byCategory(selectedCategory).map { spec ->
-                if (spec.isDynamicAdaptive) AureliaThemes.resolve(spec.id, context) else spec
-            }
-        }
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(categoryThemes, key = { it.id }) { spec ->
-                ThemeFinishCard(
-                    spec = spec,
-                    isSelected = spec.id == settings.themeId,
-                    onClick = { prefs.update { it.copy(themeId = spec.id) } }
-                )
-            }
-        }
 
-        Spacer(Modifier.height(24.dp))
-
-        // Single Authentic iPhone Keyboard Sound
-        SectionLabel("SOUND & HAPTICS", mutedText)
-        Spacer(Modifier.height(10.dp))
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(cardColor)
-                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-        ) {
-            ToggleRow(
-                title = "iOS 10 Key Sound",
-                subtitle = "Real iPhone sounds (standard, space, delete, return)",
-                checked = settings.keySoundEnabled,
-                primaryColor = primaryText,
-                mutedColor = mutedText,
-                accent = accent
-            ) { enabled ->
-                prefs.update { it.copy(keySoundEnabled = enabled) }
-                if (enabled) {
-                    tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, true, settings.keySoundVolume)
-                }
-            }
-            RowDivider(cardBorder)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        text = "Key Sound Volume",
-                        color = if (settings.keySoundEnabled) primaryText else mutedText,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = if (settings.keySoundEnabled) "${(settings.keySoundVolume * 100).roundToInt()}%" else "Muted",
-                        color = if (settings.keySoundEnabled) accent else mutedText,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                OpticalGlassDialSlider(
-                    value = settings.keySoundVolume,
-                    valueRange = 0.05f..1.0f,
-                    enabled = settings.keySoundEnabled,
-                    isLight = activeTheme.isLight,
-                    onValueChange = { v -> prefs.update { it.copy(keySoundVolume = v) } },
-                    onStepPreview = { v ->
-                        if (settings.keySoundEnabled) {
-                            tactile.perform(
-                                hostView,
-                                TactileFeedbackEngine.EventKind.KEY,
-                                HapticLevel.OFF,
-                                true,
-                                v
-                            )
-                        }
-                    },
-                    onValueChangeFinished = {
-                        if (settings.keySoundEnabled) {
-                            tactile.perform(
-                                hostView,
-                                TactileFeedbackEngine.EventKind.KEY,
-                                HapticLevel.OFF,
-                                true,
-                                settings.keySoundVolume
-                            )
-                        }
-                    },
-                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
-                )
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // Haptic Weight Selector
-        SectionLabel("HAPTIC FEEDBACK (TAPTIC FEEL)", mutedText)
-        Spacer(Modifier.height(10.dp))
-        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            HapticLevel.entries.forEach { level ->
-                val active = settings.hapticLevel == level
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (active) accent.copy(alpha = 0.18f) else cardColor)
-                        .border(1.dp, if (active) accent else cardBorder, RoundedCornerShape(12.dp))
-                        .clickable {
-                            prefs.update { it.copy(hapticLevel = level) }
-                            tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, level, false)
-                        }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
+            // 1. Appearance & Themes
+            SettingsGroupCard(
+                icon = Icons.Rounded.Palette,
+                title = "Appearance & Themes",
+                subtitle = "${activeTheme.displayName} · ${AureliaThemes.ALL.size} finishes · Key geometry",
+                expanded = expandedGroup == "appearance",
+                onToggle = { expandedGroup = if (expandedGroup == "appearance") null else "appearance" },
+                cardColor = cardColor,
+                cardBorder = cardBorder,
+                primaryText = primaryText,
+                mutedText = mutedText,
+                accent = accent
+            ) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 12.dp)
                 ) {
-                    Text(
-                        text = level.label,
-                        color = if (active) primaryText else mutedText,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1
+                    items(ThemeCategory.entries, key = { it.id }) { cat ->
+                        val isCat = selectedCategory == cat
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (isCat) accent else bgColor)
+                                .border(1.dp, if (isCat) Color.Transparent else cardBorder, RoundedCornerShape(20.dp))
+                                .clickable { selectedCategory = cat }
+                                .padding(horizontal = 13.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = cat.label,
+                                color = if (isCat) activeTheme.accentText.toComposeColor() else mutedText,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isCat) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                val categoryThemes = remember(selectedCategory, context.resources.configuration.uiMode) {
+                    AureliaThemes.byCategory(selectedCategory).map { spec ->
+                        if (spec.isDynamicAdaptive) AureliaThemes.resolve(spec.id, context) else spec
+                    }
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(bottom = 14.dp)
+                ) {
+                    items(categoryThemes, key = { it.id }) { spec ->
+                        ThemeFinishCard(
+                            spec = spec,
+                            isSelected = spec.id == settings.themeId,
+                            onClick = { prefs.update { it.copy(themeId = spec.id) } }
+                        )
+                    }
+                }
+                RowDivider(cardBorder)
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Key Height", color = primaryText, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                        Text("${(settings.keyHeightScale * 100).roundToInt()}%", color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    OpticalGlassDialSlider(
+                        value = settings.keyHeightScale,
+                        valueRange = 0.65f..1.15f,
+                        isLight = activeTheme.isLight,
+                        displayScale = 100f,
+                        tickUnitStep = 2f,
+                        tapDeltaUnits = 2,
+                        dpPerUnit = 5.0.dp,
+                        detentEvery = 2,
+                        height = 70.dp,
+                        onValueChange = { v -> prefs.update { it.copy(keyHeightScale = v) } },
+                        modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Corner Softness", color = primaryText, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                        Text("${settings.cornerRadiusDp.roundToInt()} dp", color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    OpticalGlassDialSlider(
+                        value = settings.cornerRadiusDp,
+                        valueRange = 0.0f..22.0f,
+                        isLight = activeTheme.isLight,
+                        displayScale = 1f,
+                        tickUnitStep = 1f,
+                        tapDeltaUnits = 1,
+                        dpPerUnit = 10.5.dp,
+                        detentEvery = 1,
+                        height = 70.dp,
+                        onValueChange = { v -> prefs.update { it.copy(cornerRadiusDp = v) } },
+                        modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Bottom Lift (Extra)", color = primaryText, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = if (settings.bottomOffsetDp < 1f) "Auto" else "+${settings.bottomOffsetDp.roundToInt()} dp",
+                            color = accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    OpticalGlassDialSlider(
+                        value = settings.bottomOffsetDp,
+                        valueRange = 0f..36f,
+                        isLight = activeTheme.isLight,
+                        displayScale = 1f,
+                        tickUnitStep = 1f,
+                        tapDeltaUnits = 2,
+                        dpPerUnit = 7.5.dp,
+                        detentEvery = 1,
+                        height = 70.dp,
+                        onValueChange = { v -> prefs.update { it.copy(bottomOffsetDp = v) } },
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
                     )
                 }
             }
-        }
 
-        Spacer(Modifier.height(24.dp))
-
-        // Keycap Geometry Sliders
-        SectionLabel("KEYCAP GEOMETRY", mutedText)
-        Spacer(Modifier.height(10.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(cardColor)
-                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Key Height", color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text("${(settings.keyHeightScale * 100).roundToInt()}%", color = accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-            OpticalGlassDialSlider(
-                value = settings.keyHeightScale,
-                valueRange = 0.65f..1.15f,
-                isLight = activeTheme.isLight,
-                displayScale = 100f,
-                tickUnitStep = 2f,
-                tapDeltaUnits = 2,
-                dpPerUnit = 5.0.dp,
-                detentEvery = 2,
-                height = 72.dp,
-                onValueChange = { v -> prefs.update { it.copy(keyHeightScale = v) } },
-                modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Corner Softness", color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text("${settings.cornerRadiusDp.roundToInt()} dp", color = accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-            OpticalGlassDialSlider(
-                value = settings.cornerRadiusDp,
-                valueRange = 0.0f..22.0f,
-                isLight = activeTheme.isLight,
-                displayScale = 1f,
-                tickUnitStep = 1f,
-                tapDeltaUnits = 1,
-                dpPerUnit = 10.5.dp,
-                detentEvery = 1,
-                height = 72.dp,
-                onValueChange = { v -> prefs.update { it.copy(cornerRadiusDp = v) } },
-                modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Bottom Lift (Extra)", color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    text = if (settings.bottomOffsetDp < 1f) "Auto" else "+${settings.bottomOffsetDp.roundToInt()} dp",
-                    color = accent,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            OpticalGlassDialSlider(
-                value = settings.bottomOffsetDp,
-                valueRange = 0f..36f,
-                isLight = activeTheme.isLight,
-                displayScale = 1f,
-                tickUnitStep = 1f,
-                tapDeltaUnits = 2,
-                dpPerUnit = 7.5.dp,
-                detentEvery = 1,
-                height = 72.dp,
-                onValueChange = { v -> prefs.update { it.copy(bottomOffsetDp = v) } },
-                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-            )
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        // Separate Bottom Row Key Controls
-        SectionLabel("BOTTOM ROW KEYS", mutedText)
-        Spacer(Modifier.height(10.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(cardColor)
-                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-        ) {
-            ToggleRow("Show Comma (,)", "Display comma key left of spacebar", settings.showCommaKey, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(showCommaKey = it) }
-            }
-            RowDivider(cardBorder)
-            ToggleRow("Show Emoji Button", "Display emoji picker key on bottom row", settings.showEmojiKey, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(showEmojiKey = it) }
-            }
-            RowDivider(cardBorder)
-            ToggleRow("Show Full Stop (.)", "Display period key right of spacebar", settings.showPeriodKey, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(showPeriodKey = it) }
-            }
-            RowDivider(cardBorder)
-            ToggleRow("Reveal Hidden Keys on Shift", "Temporarily show hidden , emoji . when Shift is pressed", settings.revealHiddenOnShift, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(revealHiddenOnShift = it) }
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        // Layout & Intelligence Toggles
-        SectionLabel("INTELLIGENCE & LAYOUT", mutedText)
-        Spacer(Modifier.height(10.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(cardColor)
-                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-        ) {
-            ToggleRow("Show Suggestion Strip", "Toggle top Gboard-style word bar", settings.showSuggestionStrip, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(showSuggestionStrip = it) }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 12.dp)
+            // 2. Typing & Accuracy
+            val typingSummary = buildList {
+                if (settings.fastTypingAccuracy) add("Accuracy")
+                if (settings.enterInsertsNewLine) add("Enter = New Line")
+                if (settings.enableGlideTyping) add("Glide")
+            }.ifEmpty { listOf("Standard typing") }.joinToString(" · ")
+            SettingsGroupCard(
+                icon = Icons.Rounded.Keyboard,
+                title = "Typing & Accuracy",
+                subtitle = typingSummary,
+                expanded = expandedGroup == "typing",
+                onToggle = { expandedGroup = if (expandedGroup == "typing") null else "typing" },
+                cardColor = cardColor,
+                cardBorder = cardBorder,
+                primaryText = primaryText,
+                mutedText = mutedText,
+                accent = accent
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                ToggleRow("Fast-Typing Accuracy Boost", "Edge hit-bias, chorded Shift & stricter glide guard", settings.fastTypingAccuracy, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(fastTypingAccuracy = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Enter Inserts New Line", "Smoothly moves cursor to next line (never hides keyboard on WhatsApp)", settings.enterInsertsNewLine, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(enterInsertsNewLine = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Auto-Correct on Space", "Fix typos automatically (Backspace undoes)", settings.autoCorrectOnSpace, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(autoCorrectOnSpace = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Glide Typing", "Single-finger swipe across letters", settings.enableGlideTyping, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(enableGlideTyping = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Dedicated Number Row", "Permanent 1–0 row above QWERTY", settings.showNumberRow, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(showNumberRow = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Auto-Capitalize", "Capitalize start of sentences & new lines", settings.autoCapitalize, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(autoCapitalize = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Double-Space Period", "Insert period on double-tap space", settings.doubleSpacePeriod, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(doubleSpacePeriod = it) }
+                }
+            }
+
+            // 3. Cursor & Key Popups
+            val cursorSummary = buildList {
+                if (settings.enableSpaceTrackpad && settings.spaceTrackpadAllDirections) add("2D Cursor")
+                else if (settings.enableSpaceTrackpad) add("1D Cursor")
+                if (settings.showKeyPopup && settings.popupMorphAnimation) add("Morph Popups")
+                else if (settings.showKeyPopup) add("Popups")
+            }.ifEmpty { listOf("Disabled") }.joinToString(" · ")
+            SettingsGroupCard(
+                icon = Icons.Rounded.OpenWith,
+                title = "Cursor & Key Popups",
+                subtitle = cursorSummary,
+                expanded = expandedGroup == "cursor",
+                onToggle = { expandedGroup = if (expandedGroup == "cursor") null else "cursor" },
+                cardColor = cardColor,
+                cardBorder = cardBorder,
+                primaryText = primaryText,
+                mutedText = mutedText,
+                accent = accent
+            ) {
+                ToggleRow("Spacebar Trackpad Cursor", "Hold and slide on spacebar to move cursor", settings.enableSpaceTrackpad, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(enableSpaceTrackpad = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("All-Direction 2D Cursor", "Move cursor UP, DOWN, LEFT & RIGHT on spacebar", settings.spaceTrackpadAllDirections, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(spaceTrackpadAllDirections = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Smooth Cursor Movement", "Precision selection stepping while sliding cursor", settings.smoothCursorMovement, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(smoothCursorMovement = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Key Press Popup", "Floating unclipped bubble while holding keys", settings.showKeyPopup, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(showKeyPopup = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Popup Morph Animation", "Smooth spring pop-in & key-to-key glide transition", settings.popupMorphAnimation, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(popupMorphAnimation = it) }
+                }
+            }
+
+            // 4. Suggestions & Strip
+            SettingsGroupCard(
+                icon = Icons.Rounded.Spellcheck,
+                title = "Suggestions & Strip",
+                subtitle = if (settings.showSuggestionStrip) {
+                    "${if (settings.smartPredictions) "Smart" else "Basic"} · ${settings.suggestionStripHeightDp.roundToInt()} dp height"
+                } else "Strip hidden",
+                expanded = expandedGroup == "suggestions",
+                onToggle = { expandedGroup = if (expandedGroup == "suggestions") null else "suggestions" },
+                cardColor = cardColor,
+                cardBorder = cardBorder,
+                primaryText = primaryText,
+                mutedText = mutedText,
+                accent = accent
+            ) {
+                ToggleRow("Smart Predictions", "Gboard-style trigram, bigram & Hinglish context learning", settings.smartPredictions, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(smartPredictions = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Show Suggestion Strip", "Display top prediction bar above keys", settings.showSuggestionStrip, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(showSuggestionStrip = it) }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 14.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            text = "Suggestion Strip Height",
+                            color = if (settings.showSuggestionStrip) primaryText else mutedText,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = if (settings.showSuggestionStrip) "${settings.suggestionStripHeightDp.roundToInt()} dp" else "Hidden",
+                            color = if (settings.showSuggestionStrip) accent else mutedText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    OpticalGlassDialSlider(
+                        value = settings.suggestionStripHeightDp,
+                        valueRange = 22f..56f,
+                        enabled = settings.showSuggestionStrip,
+                        isLight = activeTheme.isLight,
+                        displayScale = 1f,
+                        tickUnitStep = 1f,
+                        tapDeltaUnits = 2,
+                        dpPerUnit = 7.5.dp,
+                        detentEvery = 1,
+                        height = 70.dp,
+                        onValueChange = { v -> prefs.update { it.copy(suggestionStripHeightDp = v) } },
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                    )
+                }
+            }
+
+            // 5. Bottom Row Keys
+            val bottomSummary = buildList {
+                if (settings.showCommaKey) add("Comma")
+                if (settings.showEmojiKey) add("Emoji")
+                if (settings.showPeriodKey) add("Full Stop")
+            }.ifEmpty { listOf("Minimal space & enter") }.joinToString(" · ")
+            SettingsGroupCard(
+                icon = Icons.Rounded.ViewAgenda,
+                title = "Bottom Row Keys",
+                subtitle = bottomSummary,
+                expanded = expandedGroup == "bottom",
+                onToggle = { expandedGroup = if (expandedGroup == "bottom") null else "bottom" },
+                cardColor = cardColor,
+                cardBorder = cardBorder,
+                primaryText = primaryText,
+                mutedText = mutedText,
+                accent = accent
+            ) {
+                ToggleRow("Show Comma (,)", "Display comma key left of spacebar", settings.showCommaKey, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(showCommaKey = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Show Emoji Button", "Tap for Emoji · Long-press for Clipboard", settings.showEmojiKey, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(showEmojiKey = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Show Full Stop (.)", "Display period key right of spacebar", settings.showPeriodKey, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(showPeriodKey = it) }
+                }
+                RowDivider(cardBorder)
+                ToggleRow("Reveal Hidden Keys on Shift", "Temporarily show hidden keys when Shift is pressed", settings.revealHiddenOnShift, primaryText, mutedText, accent) {
+                    prefs.update { s -> s.copy(revealHiddenOnShift = it) }
+                }
+            }
+
+            // 6. Sound & Haptics
+            SettingsGroupCard(
+                icon = Icons.Rounded.GraphicEq,
+                title = "Sound & Haptics",
+                subtitle = "${if (settings.keySoundEnabled) "iOS 10 ${(settings.keySoundVolume * 100).roundToInt()}%" else "Sound off"} · Haptic: ${settings.hapticLevel.label}",
+                expanded = expandedGroup == "sound",
+                onToggle = { expandedGroup = if (expandedGroup == "sound") null else "sound" },
+                cardColor = cardColor,
+                cardBorder = cardBorder,
+                primaryText = primaryText,
+                mutedText = mutedText,
+                accent = accent
+            ) {
+                ToggleRow(
+                    title = "iOS 10 Key Sound",
+                    subtitle = "Real iPhone sounds (standard, space, delete, return)",
+                    checked = settings.keySoundEnabled,
+                    primaryColor = primaryText,
+                    mutedColor = mutedText,
+                    accent = accent
+                ) { enabledSound ->
+                    prefs.update { it.copy(keySoundEnabled = enabledSound) }
+                    if (enabledSound) {
+                        tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, true, settings.keySoundVolume)
+                    }
+                }
+                RowDivider(cardBorder)
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            text = "Key Sound Volume",
+                            color = if (settings.keySoundEnabled) primaryText else mutedText,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = if (settings.keySoundEnabled) "${(settings.keySoundVolume * 100).roundToInt()}%" else "Muted",
+                            color = if (settings.keySoundEnabled) accent else mutedText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    OpticalGlassDialSlider(
+                        value = settings.keySoundVolume,
+                        valueRange = 0.05f..1.0f,
+                        enabled = settings.keySoundEnabled,
+                        isLight = activeTheme.isLight,
+                        onValueChange = { v -> prefs.update { it.copy(keySoundVolume = v) } },
+                        onStepPreview = { v ->
+                            if (settings.keySoundEnabled) {
+                                tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, HapticLevel.OFF, true, v)
+                            }
+                        },
+                        onValueChangeFinished = {
+                            if (settings.keySoundEnabled) {
+                                tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, HapticLevel.OFF, true, settings.keySoundVolume)
+                            }
+                        },
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                    )
+                }
+                RowDivider(cardBorder)
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(
-                        text = "Suggestion Strip Height",
-                        color = if (settings.showSuggestionStrip) primaryText else mutedText,
+                        text = "Haptic Feedback (Taptic Feel)",
+                        color = primaryText,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium
                     )
-                    Text(
-                        text = if (settings.showSuggestionStrip) "${settings.suggestionStripHeightDp.roundToInt()} dp" else "Hidden",
-                        color = if (settings.showSuggestionStrip) accent else mutedText,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HapticLevel.entries.forEach { level ->
+                            val active = settings.hapticLevel == level
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (active) accent.copy(alpha = 0.18f) else bgColor)
+                                    .border(1.dp, if (active) accent else cardBorder, RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        prefs.update { it.copy(hapticLevel = level) }
+                                        tactile.perform(hostView, TactileFeedbackEngine.EventKind.KEY, level, false)
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = level.label,
+                                    color = if (active) primaryText else mutedText,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
-                OpticalGlassDialSlider(
-                    value = settings.suggestionStripHeightDp,
-                    valueRange = 22f..56f,
-                    enabled = settings.showSuggestionStrip,
-                    isLight = activeTheme.isLight,
-                    displayScale = 1f,
-                    tickUnitStep = 1f,
-                    tapDeltaUnits = 2,
-                    dpPerUnit = 7.5.dp,
-                    detentEvery = 1,
-                    height = 72.dp,
-                    onValueChange = { v -> prefs.update { it.copy(suggestionStripHeightDp = v) } },
-                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                )
             }
-            RowDivider(cardBorder)
-            ToggleRow("Auto-Correct on Space", "Automatically fix typos (Backspace undoes)", settings.autoCorrectOnSpace, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(autoCorrectOnSpace = it) }
-            }
-            RowDivider(cardBorder)
-            ToggleRow("Glide Typing", "Single-finger swipe across letters", settings.enableGlideTyping, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(enableGlideTyping = it) }
-            }
-            RowDivider(cardBorder)
-            ToggleRow("Key Press Popup", "Floating bubble when tapping keys", settings.showKeyPopup, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(showKeyPopup = it) }
-            }
-            RowDivider(cardBorder)
-            ToggleRow("Spacebar Trackpad Cursor", "Slide horizontally to move cursor", settings.enableSpaceTrackpad, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(enableSpaceTrackpad = it) }
-            }
-            RowDivider(cardBorder)
-            ToggleRow("Dedicated Number Row", "Permanent 1–0 row above QWERTY", settings.showNumberRow, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(showNumberRow = it) }
-            }
-            RowDivider(cardBorder)
-            ToggleRow("Auto-Capitalize", "Capitalize start of sentences", settings.autoCapitalize, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(autoCapitalize = it) }
-            }
-            RowDivider(cardBorder)
-            ToggleRow("Double-Space Period", "Insert period on double-tap space", settings.doubleSpacePeriod, primaryText, mutedText, accent) {
-                prefs.update { s -> s.copy(doubleSpacePeriod = it) }
+
+            // 7. Inbuilt Clipboard & Auto-Delete Retention
+            val retOpt = ClipboardRetention.fromMinutes(settings.clipboardRetentionMinutes)
+            SettingsGroupCard(
+                icon = Icons.Rounded.ContentPaste,
+                title = "Clipboard & History",
+                subtitle = if (settings.clipboardEnabled) "${clipboardItems.size} saved · Keep: ${retOpt.shortLabel}" else "Turned off",
+                expanded = expandedGroup == "clipboard",
+                onToggle = {
+                    clipboardItems = prefs.getClipboardItems()
+                    expandedGroup = if (expandedGroup == "clipboard") null else "clipboard"
+                },
+                cardColor = cardColor,
+                cardBorder = cardBorder,
+                primaryText = primaryText,
+                mutedText = mutedText,
+                accent = accent
+            ) {
+                ToggleRow(
+                    title = "Enable Inbuilt Clipboard",
+                    subtitle = "Long-press Emoji or open Clips tab to paste saved text",
+                    checked = settings.clipboardEnabled,
+                    primaryColor = primaryText,
+                    mutedColor = mutedText,
+                    accent = accent
+                ) { enabledClip ->
+                    prefs.update { s -> s.copy(clipboardEnabled = enabledClip) }
+                }
+                RowDivider(cardBorder)
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            text = "Auto-Delete Unpinned Clips",
+                            color = if (settings.clipboardEnabled) primaryText else mutedText,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = retOpt.label,
+                            color = if (settings.clipboardEnabled) accent else mutedText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ClipboardRetention.entries.forEach { opt ->
+                            val selectedOpt = settings.clipboardRetentionMinutes == opt.minutes
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selectedOpt) accent.copy(alpha = 0.18f) else bgColor)
+                                    .border(1.dp, if (selectedOpt) accent else cardBorder, RoundedCornerShape(10.dp))
+                                    .clickable(enabled = settings.clipboardEnabled) {
+                                        prefs.update { it.copy(clipboardRetentionMinutes = opt.minutes) }
+                                        clipboardItems = prefs.getClipboardItems()
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = opt.shortLabel,
+                                    color = if (!settings.clipboardEnabled) mutedText.copy(alpha = 0.5f) else if (selectedOpt) primaryText else mutedText,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selectedOpt) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+                RowDivider(cardBorder)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Saved Clips (${clipboardItems.size})",
+                            color = primaryText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        if (clipboardItems.any { !it.pinned }) {
+                            Text(
+                                text = "Clear Unpinned",
+                                color = accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        prefs.clearClipboard(keepPinned = true)
+                                        clipboardItems = prefs.getClipboardItems()
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (clipboardItems.isEmpty()) {
+                        Text(
+                            text = "No saved clips yet. Copy any text on your phone and it will appear here and in the keyboard Clips tab.",
+                            color = mutedText,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp
+                        )
+                    } else {
+                        clipboardItems.take(6).forEach { clip ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(bgColor)
+                                    .border(1.dp, cardBorder, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = clip.text,
+                                    color = primaryText,
+                                    fontSize = 12.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                Text(
+                                    text = if (clip.pinned) "★" else "☆",
+                                    color = if (clip.pinned) accent else mutedText,
+                                    fontSize = 15.sp,
+                                    modifier = Modifier
+                                        .clickable {
+                                            prefs.togglePinClip(clip.text)
+                                            clipboardItems = prefs.getClipboardItems()
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                                Text(
+                                    text = "×",
+                                    color = mutedText,
+                                    fontSize = 16.sp,
+                                    modifier = Modifier
+                                        .clickable {
+                                            prefs.deleteClipboardClip(clip.text)
+                                            clipboardItems = prefs.getClipboardItems()
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1401,6 +1646,93 @@ private fun ThemeFinishCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun SettingsGroupCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    cardColor: Color,
+    cardBorder: Color,
+    primaryText: Color,
+    mutedText: Color,
+    accent: Color,
+    content: @Composable () -> Unit
+) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(220),
+        label = "chevronRot"
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(cardColor)
+            .border(1.dp, if (expanded) accent.copy(alpha = 0.42f) else cardBorder, RoundedCornerShape(18.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.13f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = primaryText,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = mutedText,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = mutedText,
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(chevronRotation)
+            )
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(animationSpec = tween(220)),
+            exit = shrinkVertically(animationSpec = tween(180))
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                RowDivider(cardBorder)
+                content()
+            }
+        }
     }
 }
 

@@ -52,6 +52,20 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 28,
+            versionName = "1.1.0",
+            title = "Major Upgrade: Morph Popups, 2D Cursor, Clipboard & Smart Settings",
+            highlights = listOf(
+                "Faster typing accuracy boost: nearest-edge hit detection, proper Shift+Key chord support & stricter Glide guard",
+                "Smooth morph spring transition on floating key popups (pop-in, key-to-key glide morph, shrink+fade release)",
+                "Enter key now inserts a clean new line everywhere (WhatsApp won't hide keyboard on Enter!) — toggleable in settings",
+                "2D Spacebar Trackpad cursor moves UP, DOWN, LEFT & RIGHT smoothly",
+                "Inbuilt Clipboard Manager (long-press Emoji or Clips tab) with Pin, Delete, Clear & auto-delete timer (15m–7d / Never)",
+                "Smarter Gboard-style predictions: on-device user trigram learning, stronger context ranking & Hinglish sentence boost",
+                "All settings smartly reorganized into 7 sleek collapsible sub-settings categories"
+            )
+        ),
+        ReleaseNote(
             versionCode = 27,
             versionName = "1.0.26",
             title = "Adaptive Light & Dark Glass Dial Sliders",

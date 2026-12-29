@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class HapticLevel(val id: String, val label: String) {
     OFF("off", "Off"),
@@ -14,6 +16,26 @@ enum class HapticLevel(val id: String, val label: String) {
 
     companion object {
         fun fromId(id: String?): HapticLevel = entries.firstOrNull { it.id == id } ?: CRISP
+    }
+}
+
+data class ClipboardItem(
+    val text: String,
+    val timestampMs: Long,
+    val pinned: Boolean = false
+)
+
+enum class ClipboardRetention(val minutes: Int, val shortLabel: String, val label: String) {
+    MIN_15(15, "15m", "15 minutes"),
+    HOUR_1(60, "1h", "1 hour"),
+    HOUR_6(360, "6h", "6 hours"),
+    HOUR_24(1440, "24h", "24 hours"),
+    DAYS_7(10080, "7d", "7 days"),
+    NEVER(0, "Never", "Never auto-delete");
+
+    companion object {
+        fun fromMinutes(minutes: Int): ClipboardRetention =
+            entries.firstOrNull { it.minutes == minutes } ?: HOUR_1
     }
 }
 
@@ -34,8 +56,15 @@ data class AureliaSettings(
     val showPeriodKey: Boolean = false,
     val revealHiddenOnShift: Boolean = false,
     val showKeyPopup: Boolean = true,
+    val popupMorphAnimation: Boolean = true,
+    val fastTypingAccuracy: Boolean = true,
+    val enterInsertsNewLine: Boolean = true,
     val enableGlideTyping: Boolean = true,
     val enableSpaceTrackpad: Boolean = true,
+    val spaceTrackpadAllDirections: Boolean = true,
+    val smoothCursorMovement: Boolean = true,
+    val clipboardEnabled: Boolean = true,
+    val clipboardRetentionMinutes: Int = 60,
     val autoCapitalize: Boolean = true,
     val doubleSpacePeriod: Boolean = true,
     val autoCorrectOnSpace: Boolean = true,
@@ -62,8 +91,10 @@ class AureliaPreferences(context: Context) {
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<AureliaSettings> = _settings.asStateFlow()
 
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        _settings.value = loadSettings()
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != KEY_CLIPBOARD_ITEMS && key != KEY_LAST_UPDATE_CHECK_MS) {
+            _settings.value = loadSettings()
+        }
     }
 
     init {
@@ -73,7 +104,8 @@ class AureliaPreferences(context: Context) {
     fun current(): AureliaSettings = _settings.value
 
     fun update(transform: (AureliaSettings) -> AureliaSettings) {
-        val next = transform(loadSettings())
+        val prev = loadSettings()
+        val next = transform(prev)
         prefs.edit()
             .putString(KEY_THEME_ID, next.themeId)
             .putFloat(KEY_HEIGHT_SCALE, next.keyHeightScale.coerceIn(0.65f, 1.15f))
@@ -90,15 +122,27 @@ class AureliaPreferences(context: Context) {
             .putBoolean(KEY_SHOW_PERIOD, next.showPeriodKey)
             .putBoolean(KEY_REVEAL_ON_SHIFT, next.revealHiddenOnShift)
             .putBoolean(KEY_POPUP, next.showKeyPopup)
+            .putBoolean(KEY_POPUP_MORPH, next.popupMorphAnimation)
+            .putBoolean(KEY_FAST_TYPING, next.fastTypingAccuracy)
+            .putBoolean(KEY_ENTER_NEWLINE, next.enterInsertsNewLine)
             .putBoolean(KEY_GLIDE, next.enableGlideTyping)
             .putBoolean(KEY_TRACKPAD, next.enableSpaceTrackpad)
+            .putBoolean(KEY_TRACKPAD_2D, next.spaceTrackpadAllDirections)
+            .putBoolean(KEY_SMOOTH_CURSOR, next.smoothCursorMovement)
+            .putBoolean(KEY_CLIPBOARD_ENABLED, next.clipboardEnabled)
+            .putInt(KEY_CLIPBOARD_RETENTION, next.clipboardRetentionMinutes.coerceAtLeast(0))
             .putBoolean(KEY_AUTO_CAP, next.autoCapitalize)
             .putBoolean(KEY_DOUBLE_SPACE, next.doubleSpacePeriod)
             .putBoolean(KEY_AUTOCORRECT, next.autoCorrectOnSpace)
             .putBoolean(KEY_PREDICTIONS, next.smartPredictions)
             .apply()
         _settings.value = next
+        if (next.clipboardRetentionMinutes != prev.clipboardRetentionMinutes) {
+            pruneClipboard(next.clipboardRetentionMinutes)
+        }
     }
+
+    // === Adaptive Personal Word / Bigram / Trigram Learning ===
 
     fun getPersonalWords(): Map<String, Int> {
         val raw = prefs.getStringSet(KEY_PERSONAL_WORDS, emptySet()) ?: emptySet()
@@ -119,14 +163,14 @@ class AureliaPreferences(context: Context) {
         current[clean] = (current[clean] ?: 0) + 1
         val trimmed = current.entries
             .sortedByDescending { it.value }
-            .take(500)
+            .take(600)
             .map { "${it.key}:${it.value}" }
             .toSet()
         prefs.edit().putStringSet(KEY_PERSONAL_WORDS, trimmed).apply()
     }
 
     fun getUserBigramPredictions(previousWord: String): List<String> {
-        val prev = previousWord.lowercase().trim()
+        val prev = previousWord.lowercase().trim().trimEnd('.', ',', '!', '?', ';', ':')
         if (prev.length < 2) return emptyList()
         val raw = prefs.getStringSet(KEY_USER_BIGRAMS, emptySet()) ?: emptySet()
         val prefix = "$prev>"
@@ -161,11 +205,166 @@ class AureliaPreferences(context: Context) {
         map[key] = (map[key] ?: 0) + 1
         val trimmed = map.entries
             .sortedByDescending { it.value }
-            .take(400)
+            .take(500)
             .map { "${it.key}:${it.value}" }
             .toSet()
         prefs.edit().putStringSet(KEY_USER_BIGRAMS, trimmed).apply()
     }
+
+    fun getUserTrigramPredictions(twoWordsBack: String, previousWord: String): List<String> {
+        val p2 = twoWordsBack.lowercase().trim().trimEnd('.', ',', '!', '?', ';', ':')
+        val p1 = previousWord.lowercase().trim().trimEnd('.', ',', '!', '?', ';', ':')
+        if (p2.length < 2 || p1.length < 2) return emptyList()
+        val raw = prefs.getStringSet(KEY_USER_TRIGRAMS, emptySet()) ?: emptySet()
+        val prefix = "$p2 $p1>"
+        val hits = ArrayList<Pair<String, Int>>(6)
+        for (entry in raw) {
+            if (!entry.startsWith(prefix)) continue
+            val rest = entry.substring(prefix.length)
+            val colon = rest.indexOf(':')
+            if (colon <= 0) continue
+            val word = rest.substring(0, colon)
+            val count = rest.substring(colon + 1).toIntOrNull() ?: 1
+            hits.add(word to count)
+        }
+        return hits.sortedByDescending { it.second }.map { it.first }.take(4)
+    }
+
+    fun recordUserTrigram(twoWordsBack: String, previousWord: String, nextWord: String) {
+        val p2 = twoWordsBack.lowercase().trim().trimEnd('.', ',', '!', '?', ';', ':')
+        val p1 = previousWord.lowercase().trim().trimEnd('.', ',', '!', '?', ';', ':')
+        val n = nextWord.lowercase().trim().trimEnd('.', ',', '!', '?', ';', ':')
+        if (p2.length < 2 || p1.length < 2 || n.length < 2) return
+        if (!p2.all { it.isLetter() || it == '\'' } ||
+            !p1.all { it.isLetter() || it == '\'' } ||
+            !n.all { it.isLetter() || it == '\'' }
+        ) return
+
+        val raw = prefs.getStringSet(KEY_USER_TRIGRAMS, emptySet()) ?: emptySet()
+        val map = HashMap<String, Int>(raw.size + 4)
+        for (entry in raw) {
+            val colon = entry.lastIndexOf(':')
+            if (colon > 0) {
+                map[entry.substring(0, colon)] = entry.substring(colon + 1).toIntOrNull() ?: 1
+            }
+        }
+        val key = "$p2 $p1>$n"
+        map[key] = (map[key] ?: 0) + 1
+        val trimmed = map.entries
+            .sortedByDescending { it.value }
+            .take(500)
+            .map { "${it.key}:${it.value}" }
+            .toSet()
+        prefs.edit().putStringSet(KEY_USER_TRIGRAMS, trimmed).apply()
+    }
+
+    // === Inbuilt Clipboard History with Auto-Delete Retention ===
+
+    fun getClipboardItems(): List<ClipboardItem> {
+        val raw = prefs.getString(KEY_CLIPBOARD_ITEMS, null) ?: return emptyList()
+        val parsed = ArrayList<ClipboardItem>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val text = obj.optString("text", "")
+                if (text.isBlank()) continue
+                parsed.add(
+                    ClipboardItem(
+                        text = text,
+                        timestampMs = obj.optLong("ts", 0L),
+                        pinned = obj.optBoolean("pinned", false)
+                    )
+                )
+            }
+        } catch (_: Throwable) {
+            return emptyList()
+        }
+        val retention = current().clipboardRetentionMinutes
+        val kept = filterValidClips(parsed, retention)
+        if (kept.size != parsed.size) {
+            persistClipboardItems(kept)
+        }
+        return kept.sortedWith(compareByDescending<ClipboardItem> { it.pinned }.thenByDescending { it.timestampMs })
+    }
+
+    fun saveClipboardClip(text: String) {
+        if (!current().clipboardEnabled) return
+        val clean = text.trim()
+        if (clean.isEmpty() || clean.length > 4000) return
+        val existing = getClipboardItems().toMutableList()
+        val wasPinned = existing.firstOrNull { it.text == clean }?.pinned ?: false
+        existing.removeAll { it.text == clean }
+        existing.add(0, ClipboardItem(text = clean, timestampMs = System.currentTimeMillis(), pinned = wasPinned))
+        val trimmed = filterValidClips(existing, current().clipboardRetentionMinutes)
+            .sortedWith(compareByDescending<ClipboardItem> { it.pinned }.thenByDescending { it.timestampMs })
+            .take(50)
+        persistClipboardItems(trimmed)
+    }
+
+    fun togglePinClip(text: String) {
+        val updated = getClipboardItems().map {
+            if (it.text == text) it.copy(pinned = !it.pinned) else it
+        }.sortedWith(compareByDescending<ClipboardItem> { it.pinned }.thenByDescending { it.timestampMs })
+        persistClipboardItems(updated)
+    }
+
+    fun deleteClipboardClip(text: String) {
+        val updated = getClipboardItems().filterNot { it.text == text }
+        persistClipboardItems(updated)
+    }
+
+    fun clearClipboard(keepPinned: Boolean = true) {
+        val updated = if (keepPinned) getClipboardItems().filter { it.pinned } else emptyList()
+        persistClipboardItems(updated)
+    }
+
+    fun pruneClipboard(retentionMinutes: Int = current().clipboardRetentionMinutes) {
+        val raw = prefs.getString(KEY_CLIPBOARD_ITEMS, null) ?: return
+        val parsed = ArrayList<ClipboardItem>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val text = obj.optString("text", "")
+                if (text.isBlank()) continue
+                parsed.add(
+                    ClipboardItem(
+                        text = text,
+                        timestampMs = obj.optLong("ts", 0L),
+                        pinned = obj.optBoolean("pinned", false)
+                    )
+                )
+            }
+        } catch (_: Throwable) {
+            return
+        }
+        val kept = filterValidClips(parsed, retentionMinutes)
+        if (kept.size != parsed.size) {
+            persistClipboardItems(kept)
+        }
+    }
+
+    private fun filterValidClips(items: List<ClipboardItem>, retentionMinutes: Int): List<ClipboardItem> {
+        if (retentionMinutes <= 0) return items
+        val cutoff = System.currentTimeMillis() - retentionMinutes * 60_000L
+        return items.filter { it.pinned || it.timestampMs >= cutoff }
+    }
+
+    private fun persistClipboardItems(items: List<ClipboardItem>) {
+        val arr = JSONArray()
+        for (item in items) {
+            arr.put(
+                JSONObject()
+                    .put("text", item.text)
+                    .put("ts", item.timestampMs)
+                    .put("pinned", item.pinned)
+            )
+        }
+        prefs.edit().putString(KEY_CLIPBOARD_ITEMS, arr.toString()).apply()
+    }
+
+    // === Update Metadata ===
 
     fun getLastSeenVersionCode(): Int = prefs.getInt(KEY_LAST_SEEN_VERSION, 0)
 
@@ -196,8 +395,15 @@ class AureliaPreferences(context: Context) {
             showPeriodKey = prefs.getBoolean(KEY_SHOW_PERIOD, false),
             revealHiddenOnShift = prefs.getBoolean(KEY_REVEAL_ON_SHIFT, false),
             showKeyPopup = prefs.getBoolean(KEY_POPUP, true),
+            popupMorphAnimation = prefs.getBoolean(KEY_POPUP_MORPH, true),
+            fastTypingAccuracy = prefs.getBoolean(KEY_FAST_TYPING, true),
+            enterInsertsNewLine = prefs.getBoolean(KEY_ENTER_NEWLINE, true),
             enableGlideTyping = prefs.getBoolean(KEY_GLIDE, true),
             enableSpaceTrackpad = prefs.getBoolean(KEY_TRACKPAD, true),
+            spaceTrackpadAllDirections = prefs.getBoolean(KEY_TRACKPAD_2D, true),
+            smoothCursorMovement = prefs.getBoolean(KEY_SMOOTH_CURSOR, true),
+            clipboardEnabled = prefs.getBoolean(KEY_CLIPBOARD_ENABLED, true),
+            clipboardRetentionMinutes = prefs.getInt(KEY_CLIPBOARD_RETENTION, 60).coerceAtLeast(0),
             autoCapitalize = prefs.getBoolean(KEY_AUTO_CAP, true),
             doubleSpacePeriod = prefs.getBoolean(KEY_DOUBLE_SPACE, true),
             autoCorrectOnSpace = prefs.getBoolean(KEY_AUTOCORRECT, true),
@@ -223,14 +429,23 @@ class AureliaPreferences(context: Context) {
         private const val KEY_REVEAL_ON_SHIFT = "reveal_hidden_on_shift"
         private const val KEY_LAYOUT_109_APPLIED = "layout_109_applied"
         private const val KEY_POPUP = "show_key_popup"
+        private const val KEY_POPUP_MORPH = "popup_morph_animation"
+        private const val KEY_FAST_TYPING = "fast_typing_accuracy"
+        private const val KEY_ENTER_NEWLINE = "enter_inserts_newline"
         private const val KEY_GLIDE = "enable_glide"
         private const val KEY_TRACKPAD = "enable_trackpad"
+        private const val KEY_TRACKPAD_2D = "trackpad_all_directions"
+        private const val KEY_SMOOTH_CURSOR = "smooth_cursor_movement"
+        private const val KEY_CLIPBOARD_ENABLED = "clipboard_enabled"
+        private const val KEY_CLIPBOARD_RETENTION = "clipboard_retention_minutes"
+        private const val KEY_CLIPBOARD_ITEMS = "clipboard_items"
         private const val KEY_AUTO_CAP = "auto_cap"
         private const val KEY_DOUBLE_SPACE = "double_space_period"
         private const val KEY_AUTOCORRECT = "auto_correct_space"
         private const val KEY_PREDICTIONS = "smart_predictions"
         private const val KEY_PERSONAL_WORDS = "personal_words"
         private const val KEY_USER_BIGRAMS = "user_bigrams"
+        private const val KEY_USER_TRIGRAMS = "user_trigrams"
         private const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
         private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
 

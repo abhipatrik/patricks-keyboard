@@ -1,6 +1,6 @@
 {
-  "versionCode": 27,
-  "versionName": "1.0.26",
+  "versionCode": 28,
+  "versionName": "1.1.0",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• All 5 optical liquid-glass dial sliders now automatically switch between frosted white (Light Mode) and obsidian black (Dark Mode)\n• Light mode dials feature crisp dark slate ticks, optical cyan/orange prism refraction, and high-contrast amber gold needle & readout"
+  "changelog": "• Faster typing accuracy boost: nearest-edge hit detection, proper Shift+Key chord support & stricter Glide guard\n• Smooth morph spring transition on floating key popups (pop-in, key-to-key glide morph, shrink+fade release)\n• Enter key inserts a clean new line everywhere (WhatsApp won't hide keyboard!) — toggleable in settings\n• 2D Spacebar Trackpad cursor moves UP, DOWN, LEFT & RIGHT smoothly\n• Inbuilt Clipboard Manager (long-press Emoji or Clips tab) with Pin, Delete, Clear & auto-delete timer (15m–7d / Never)\n• Smarter Gboard-style predictions with on-device user trigram learning & Hinglish sentence boost\n• All settings smartly reorganized into 7 sleek collapsible sub-settings categories"
 }

@@ -1,5 +1,7 @@
 package com.aurelia.keyboard.ime
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
@@ -65,8 +67,17 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private var theme: AureliaThemeSpec = AureliaThemes.SYSTEM_ADAPTIVE
     private var settings: AureliaSettings = AureliaSettings()
     private var emojiOpen: Boolean = false
+    private var clipboardOpen: Boolean = false
     private var activeEmojiCategory = 0
     private var currentSuggestions: List<String> = listOf("The", "I", "How")
+
+    private var clipboardManager: ClipboardManager? = null
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        captureCurrentClipboard()
+        if (clipboardOpen) {
+            renderEmojiHost()
+        }
+    }
 
     private var rootContainer: LinearLayout? = null
     private var stripContainer: LinearLayout? = null
@@ -91,6 +102,19 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
     private fun currentTopCornerRadiusPx(): Int =
         if (isWhatsAppHost()) 0 else dp(24f)
+
+    private fun captureCurrentClipboard() {
+        if (!settings.clipboardEnabled) return
+        try {
+            val clip = clipboardManager?.primaryClip ?: return
+            if (clip.itemCount <= 0) return
+            val text = clip.getItemAt(0)?.coerceToText(this)?.toString() ?: return
+            if (text.isNotBlank()) {
+                prefs.saveClipboardClip(text)
+            }
+        } catch (_: Throwable) {
+        }
+    }
 
     private fun maybeCheckUpdateInBackground(force: Boolean = false) {
         if (isCheckingUpdateInBg) return
@@ -123,6 +147,11 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         glideEngine = GlideEngine(predictor)
         settings = prefs.current()
         theme = AureliaThemes.resolve(settings.themeId, this)
+
+        clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboardManager?.addPrimaryClipChangedListener(clipListener)
+        prefs.pruneClipboard(settings.clipboardRetentionMinutes)
+        captureCurrentClipboard()
 
         scope.launch {
             prefs.settings.collectLatest { updated ->
@@ -245,8 +274,11 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         currentHostPackage = info?.packageName.orEmpty()
         theme = AureliaThemes.resolve(settings.themeId, this)
         emojiOpen = false
+        clipboardOpen = false
         lastAutoOriginal = null
         lastAutoCorrected = null
+        prefs.pruneClipboard(settings.clipboardRetentionMinutes)
+        captureCurrentClipboard()
         renderEmojiHost()
         maybeCheckUpdateInBackground()
 
@@ -350,7 +382,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         updateBottomSpacer()
         syncNavigationBarStyle()
         renderSuggestionStrip()
-        if (emojiOpen) renderEmojiHost()
+        if (emojiOpen || clipboardOpen) renderEmojiHost()
     }
 
     private fun renderSuggestionStrip() {
@@ -396,10 +428,23 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         }
     }
 
+    private fun formatRemainingTime(timestampMs: Long, retentionMinutes: Int, pinned: Boolean): String {
+        if (pinned) return "Pinned"
+        if (retentionMinutes <= 0) return "Saved"
+        val remainMs = (timestampMs + retentionMinutes * 60_000L) - System.currentTimeMillis()
+        if (remainMs <= 0L) return "Expiring"
+        val remainMin = (remainMs / 60_000L).toInt().coerceAtLeast(1)
+        return when {
+            remainMin >= 1440 -> "${remainMin / 1440}d left"
+            remainMin >= 60 -> "${remainMin / 60}h left"
+            else -> "${remainMin}m left"
+        }
+    }
+
     private fun renderEmojiHost() {
         val host = emojiHost ?: return
         host.removeAllViews()
-        if (!emojiOpen) {
+        if (!emojiOpen && !clipboardOpen) {
             host.visibility = View.GONE
             keyboardView?.visibility = View.VISIBLE
             return
@@ -411,24 +456,24 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             orientation = LinearLayout.VERTICAL
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(206f)
+                dp(218f)
             )
             setBackgroundColor(theme.trayBottom)
         }
 
+        // Top mode tab bar: Emoji categories + 📋 Clips (keeps suggestion strip 100% pure!)
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
             setBackgroundColor(theme.trayTop)
         }
         EmojiCatalog.CATEGORIES.forEachIndexed { idx, cat ->
-            val selected = idx == activeEmojiCategory
+            val selected = emojiOpen && !clipboardOpen && idx == activeEmojiCategory
             tabs.addView(TextView(this).apply {
-                text = "${cat.icon} ${cat.name}"
+                text = cat.icon
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTextColor(if (selected) theme.stripTextPrimary else theme.stripTextSecondary)
                 setPadding(dp(6f), dp(5f), dp(6f), dp(5f))
                 background = if (selected) GradientDrawable().apply {
@@ -437,7 +482,34 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                 } else null
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener {
+                    emojiOpen = true
+                    clipboardOpen = false
                     activeEmojiCategory = idx
+                    renderEmojiHost()
+                }
+            })
+        }
+        if (settings.clipboardEnabled) {
+            val clipSelected = clipboardOpen
+            tabs.addView(TextView(this).apply {
+                text = "Clips"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(if (clipSelected) theme.stripTextPrimary else theme.stripTextSecondary)
+                setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+                background = if (clipSelected) GradientDrawable().apply {
+                    cornerRadius = dp(10f).toFloat()
+                    setColor(theme.stripPillBg)
+                } else null
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(dp(4f), 0, 0, 0) }
+                setOnClickListener {
+                    clipboardOpen = true
+                    emojiOpen = false
+                    captureCurrentClipboard()
                     renderEmojiHost()
                 }
             })
@@ -447,29 +519,115 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        val grid = GridLayout(this).apply {
-            columnCount = 8
-            setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
-        }
-        EmojiCatalog.CATEGORIES[activeEmojiCategory].emojis.forEach { emoji ->
-            grid.addView(TextView(this).apply {
-                text = emoji
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = dp(42f)
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                }
-                setOnClickListener {
-                    currentInputConnection?.commitText(emoji, 1)
-                    keyboardView?.let { v ->
-                        tactile.perform(v, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, settings.keySoundEnabled, settings.keySoundVolume)
+
+        if (clipboardOpen) {
+            val listCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
+            }
+            val clips = prefs.getClipboardItems()
+            if (clips.isEmpty()) {
+                listCol.addView(TextView(this).apply {
+                    text = if (settings.clipboardEnabled) "Copy any text to save it here.\nLong-press Emoji anytime to open Clipboard." else "Clipboard history is turned off in Settings."
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextColor(theme.stripTextSecondary)
+                    setPadding(dp(16f), dp(36f), dp(16f), dp(36f))
+                })
+            } else {
+                for (item in clips) {
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(12f), dp(9f), dp(8f), dp(9f))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(12f).toFloat()
+                            setColor(theme.keyTop)
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(6f) }
                     }
+                    val textCol = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        setOnClickListener {
+                            currentInputConnection?.commitText(item.text, 1)
+                            keyboardView?.let { v ->
+                                tactile.perform(v, TactileFeedbackEngine.EventKind.SUGGESTION, settings.hapticLevel, settings.keySoundEnabled, settings.keySoundVolume)
+                            }
+                            updateSuggestions()
+                        }
+                    }
+                    textCol.addView(TextView(this).apply {
+                        text = item.text
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setTextColor(theme.keyText)
+                    })
+                    textCol.addView(TextView(this).apply {
+                        text = formatRemainingTime(item.timestampMs, settings.clipboardRetentionMinutes, item.pinned)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        setTextColor(if (item.pinned) theme.accentStart else theme.keyHintText)
+                        setPadding(0, dp(2f), 0, 0)
+                    })
+                    card.addView(textCol)
+
+                    // Pin / Unpin button
+                    card.addView(TextView(this).apply {
+                        text = if (item.pinned) "★" else "☆"
+                        gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                        setTextColor(if (item.pinned) theme.accentStart else theme.keyHintText)
+                        setPadding(dp(8f), dp(4f), dp(6f), dp(4f))
+                        setOnClickListener {
+                            prefs.togglePinClip(item.text)
+                            renderEmojiHost()
+                        }
+                    })
+                    // Delete button
+                    card.addView(TextView(this).apply {
+                        text = "×"
+                        gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                        setTextColor(theme.keyHintText)
+                        setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
+                        setOnClickListener {
+                            prefs.deleteClipboardClip(item.text)
+                            renderEmojiHost()
+                        }
+                    })
+                    listCol.addView(card)
                 }
-            })
+            }
+            scroll.addView(listCol)
+        } else {
+            val grid = GridLayout(this).apply {
+                columnCount = 8
+                setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
+            }
+            EmojiCatalog.CATEGORIES[activeEmojiCategory].emojis.forEach { emoji ->
+                grid.addView(TextView(this).apply {
+                    text = emoji
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                    layoutParams = GridLayout.LayoutParams().apply {
+                        width = 0
+                        height = dp(42f)
+                        columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    }
+                    setOnClickListener {
+                        currentInputConnection?.commitText(emoji, 1)
+                        keyboardView?.let { v ->
+                            tactile.perform(v, TactileFeedbackEngine.EventKind.KEY, settings.hapticLevel, settings.keySoundEnabled, settings.keySoundVolume)
+                        }
+                    }
+                })
+            }
+            scroll.addView(grid)
         }
-        scroll.addView(grid)
         container.addView(scroll)
 
         val footer = LinearLayout(this).apply {
@@ -491,9 +649,32 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             }
             setOnClickListener {
                 emojiOpen = false
+                clipboardOpen = false
                 renderEmojiHost()
             }
         })
+        if (clipboardOpen) {
+            footer.addView(TextView(this).apply {
+                text = "Clear"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(theme.modText)
+                setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8f).toFloat()
+                    setColor(theme.modTop)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { leftMargin = dp(8f) }
+                setOnClickListener {
+                    prefs.clearClipboard(keepPinned = true)
+                    renderEmojiHost()
+                }
+            })
+        }
         footer.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         })
@@ -513,11 +694,20 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         host.addView(container)
     }
 
+    private fun recordContextPhrase(priorTokens: List<String>, word: String) {
+        if (word.contains(' ') || word.length < 2) return
+        prefs.recordPersonalWord(word)
+        val prev1 = priorTokens.lastOrNull() ?: ""
+        val prev2 = if (priorTokens.size >= 2) priorTokens[priorTokens.size - 2] else ""
+        if (prev1.isNotEmpty()) prefs.recordUserBigram(prev1, word)
+        if (prev2.isNotEmpty() && prev1.isNotEmpty()) prefs.recordUserTrigram(prev2, prev1, word)
+    }
+
     private fun commitSuggestion(word: String) {
         val ic = currentInputConnection ?: return
         val glideWord = lastGlideCommitted
         lastGlideCommitted = null
-        val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
+        val before = ic.getTextBeforeCursor(80, 0)?.toString() ?: ""
         val currentToken = extractCurrentWord(before)
 
         val baseBefore = when {
@@ -531,12 +721,9 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             }
             else -> before
         }
-        val prevWord = baseBefore.trimEnd().split(Regex("\\s+")).lastOrNull { it.isNotEmpty() } ?: ""
+        val priorTokens = baseBefore.trimEnd().split(Regex("\\s+")).filter { it.isNotEmpty() }
         ic.commitText("$word ", 1)
-        if (!word.contains(' ')) {
-            prefs.recordPersonalWord(word)
-            if (prevWord.isNotEmpty()) prefs.recordUserBigram(prevWord, word)
-        }
+        recordContextPhrase(priorTokens, word)
         lastCommittedSpaceFromSuggestion = true
         lastAutoOriginal = null
         lastAutoCorrected = null
@@ -556,16 +743,24 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         lastCommittedSpaceFromSuggestion = false
 
         if (text == " ") {
-            val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
+            val before = ic.getTextBeforeCursor(80, 0)?.toString() ?: ""
             val finished = extractCurrentWord(before)
-            val prevWord = before.dropLast(finished.length).trimEnd().split(Regex("\\s+")).lastOrNull { it.isNotEmpty() } ?: ""
+            val priorTokens = before.dropLast(finished.length).trimEnd().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val prevWord = priorTokens.lastOrNull() ?: ""
+            val prev2Word = if (priorTokens.size >= 2) priorTokens[priorTokens.size - 2] else ""
             if (settings.autoCorrectOnSpace && finished.isNotEmpty()) {
-                val fixed = predictor.autoCorrectionFor(finished, prefs.getPersonalWords(), prevWord)
+                val fixed = predictor.autoCorrectionFor(
+                    word = finished,
+                    personal = prefs.getPersonalWords(),
+                    previousWord = prevWord,
+                    twoWordsBack = prev2Word,
+                    userBigramNext = prefs.getUserBigramPredictions(prevWord),
+                    userTrigramNext = prefs.getUserTrigramPredictions(prev2Word, prevWord)
+                )
                 if (fixed != null && fixed != finished) {
                     ic.deleteSurroundingText(finished.length, 0)
                     ic.commitText("$fixed ", 1)
-                    prefs.recordPersonalWord(fixed)
-                    if (prevWord.isNotEmpty()) prefs.recordUserBigram(prevWord, fixed)
+                    recordContextPhrase(priorTokens, fixed)
                     lastAutoOriginal = finished
                     lastAutoCorrected = "$fixed "
                     applyAutoCapIfNeeded()
@@ -574,8 +769,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                 }
             }
             if (finished.length >= 2) {
-                prefs.recordPersonalWord(finished)
-                if (prevWord.isNotEmpty()) prefs.recordUserBigram(prevWord, finished)
+                recordContextPhrase(priorTokens, finished)
             }
         }
 
@@ -644,6 +838,15 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         lastCommittedSpaceFromSuggestion = false
         lastAutoOriginal = null
         lastAutoCorrected = null
+
+        if (settings.enterInsertsNewLine) {
+            // Smooth newline everywhere (WhatsApp, chat apps, notes) — never hides keyboard!
+            ic.commitText("\n", 1)
+            applyAutoCapIfNeeded()
+            updateSuggestions()
+            return
+        }
+
         when (currentActionId) {
             EditorInfo.IME_ACTION_SEND,
             EditorInfo.IME_ACTION_SEARCH,
@@ -662,7 +865,19 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     override fun onEmojiPanelRequested() {
+        clipboardOpen = false
         emojiOpen = !emojiOpen
+        renderEmojiHost()
+    }
+
+    override fun onClipboardPanelRequested() {
+        if (!settings.clipboardEnabled) return
+        emojiOpen = false
+        clipboardOpen = !clipboardOpen
+        if (clipboardOpen) {
+            prefs.pruneClipboard(settings.clipboardRetentionMinutes)
+            captureCurrentClipboard()
+        }
         renderEmojiHost()
     }
 
@@ -670,16 +885,29 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         val ic = currentInputConnection ?: return
         lastAutoOriginal = null
         lastAutoCorrected = null
-        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
-        if (extracted != null) {
-            val newPos = (extracted.selectionEnd + steps).coerceIn(0, extracted.text.length)
-            ic.setSelection(newPos, newPos)
-        } else {
-            val keyCode = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
-            repeat(kotlin.math.abs(steps)) {
-                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        if (settings.smoothCursorMovement) {
+            val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+            if (extracted != null) {
+                val newPos = (extracted.selectionEnd + steps).coerceIn(0, extracted.text.length)
+                ic.setSelection(newPos, newPos)
+                return
             }
+        }
+        val keyCode = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+        repeat(kotlin.math.abs(steps)) {
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        }
+    }
+
+    override fun onMoveCursorVertical(rows: Int) {
+        val ic = currentInputConnection ?: return
+        lastAutoOriginal = null
+        lastAutoCorrected = null
+        val keyCode = if (rows > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
+        repeat(kotlin.math.abs(rows)) {
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
         }
     }
 
@@ -689,8 +917,9 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         keyUnitWidth: Float
     ) {
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(48, 0)?.toString() ?: ""
-        val prevWord = before.trimEnd().split(Regex("\\s+")).lastOrNull { it.isNotEmpty() } ?: ""
+        val before = ic.getTextBeforeCursor(80, 0)?.toString() ?: ""
+        val priorTokens = before.trimEnd().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val prevWord = priorTokens.lastOrNull() ?: ""
         val matches = glideEngine.matchGlide(
             trail = trail,
             keyCenters = keyCenters,
@@ -708,8 +937,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         }
         val inserted = (if (needLeadingSpace) " " else "") + formatted + " "
         ic.commitText(inserted, 1)
-        prefs.recordPersonalWord(best)
-        if (prevWord.isNotEmpty()) prefs.recordUserBigram(prevWord, best)
+        recordContextPhrase(priorTokens, best)
         lastCommittedSpaceFromSuggestion = true
         lastGlideCommitted = "$formatted "
         lastAutoOriginal = null
@@ -757,7 +985,14 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     private fun updateSuggestions() {
-        val before = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString() ?: ""
+        if (!settings.smartPredictions) {
+            val before = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString() ?: ""
+            val cur = extractCurrentWord(before)
+            currentSuggestions = if (cur.isNotEmpty()) listOf(cur) else emptyList()
+            renderSuggestionStrip()
+            return
+        }
+        val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString() ?: ""
         val currentWord = extractCurrentWord(before)
         val priorTokens = before.dropLast(currentWord.length).trimEnd().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val previousWord = priorTokens.lastOrNull() ?: ""
@@ -767,7 +1002,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             previousWord = previousWord,
             twoWordsBack = twoWordsBack,
             personal = prefs.getPersonalWords(),
-            userBigramNext = prefs.getUserBigramPredictions(previousWord)
+            userBigramNext = prefs.getUserBigramPredictions(previousWord),
+            userTrigramNext = prefs.getUserTrigramPredictions(twoWordsBack, previousWord)
         )
         renderSuggestionStrip()
     }
@@ -781,6 +1017,10 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     override fun onDestroy() {
+        try {
+            clipboardManager?.removePrimaryClipChangedListener(clipListener)
+        } catch (_: Throwable) {
+        }
         scope.cancel()
         tactile.release()
         super.onDestroy()

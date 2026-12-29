@@ -1,6 +1,6 @@
 {
-  "versionCode": 24,
-  "versionName": "1.0.23",
+  "versionCode": 25,
+  "versionName": "1.0.24",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Fixed first-row (QWERTY & number row) key popups using a floating overlay PopupWindow so they never get clipped\n• Removed the 420ms early hide timer — popups now stay visible the entire time you hold a key until release\n• Added subtle border contrast so popups stay crisp over both light and dark apps"
+  "changelog": "• Added dedicated translucent IME window theme with PixelFormat.TRANSPARENT\n• Clears DecorView, content, inputArea, and every ancestor wrapper view inside the IME window\n• Disabled Android navigation bar contrast scrim & dim behind window"
 }

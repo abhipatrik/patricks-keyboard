@@ -2,11 +2,13 @@ package com.aurelia.keyboard.ime
 
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -14,6 +16,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.Window
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.widget.FrameLayout
@@ -24,6 +28,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.aurelia.keyboard.R
 import com.aurelia.keyboard.data.AureliaPreferences
 import com.aurelia.keyboard.data.AureliaSettings
 import com.aurelia.keyboard.intelligence.EmojiCatalog
@@ -77,6 +82,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     override fun onCreate() {
+        setTheme(R.style.Theme_AureliaKeyboard_IME)
         super.onCreate()
         prefs = AureliaPreferences.getInstance(this)
         tactile = TactileFeedbackEngine(this)
@@ -91,6 +97,16 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                 theme = AureliaThemes.resolve(updated.themeId, this@AureliaInputMethodService)
                 refreshVisuals()
             }
+        }
+    }
+
+    override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {
+        super.onConfigureWindow(win, isFullscreen, isCandidatesOnly)
+        win.setFormat(PixelFormat.TRANSPARENT)
+        win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            win.isNavigationBarContrastEnforced = false
         }
     }
 
@@ -167,6 +183,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
         refreshVisuals()
         updateSuggestions()
+        root.post { syncNavigationBarStyle() }
         return root
     }
 
@@ -237,11 +254,33 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private fun syncNavigationBarStyle() {
         val win = window?.window ?: return
         val root = rootContainer ?: return
-        // Ensure outer top-corner triangles are truly transparent over the app behind the keyboard
+        // Ensure outer top-corner triangles are truly transparent across all Android OEM wrappers
+        win.setFormat(PixelFormat.TRANSPARENT)
+        win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        win.decorView.background = null
         win.decorView.setBackgroundColor(Color.TRANSPARENT)
-        (root.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
-        ((root.parent as? View)?.parent as? View)?.setBackgroundColor(Color.TRANSPARENT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            win.isNavigationBarContrastEnforced = false
+        }
+        val frameIds = intArrayOf(
+            android.R.id.content,
+            android.R.id.inputArea,
+            android.R.id.extractArea,
+            android.R.id.candidatesArea
+        )
+        for (id in frameIds) {
+            win.findViewById<View>(id)?.apply {
+                background = null
+                setBackgroundColor(Color.TRANSPARENT)
+            }
+        }
+        var p = root.parent
+        while (p is View) {
+            p.background = null
+            p.setBackgroundColor(Color.TRANSPARENT)
+            p = p.parent
+        }
         @Suppress("DEPRECATION")
         win.navigationBarColor = theme.trayBottom
         WindowInsetsControllerCompat(win, root).isAppearanceLightNavigationBars = theme.isLight

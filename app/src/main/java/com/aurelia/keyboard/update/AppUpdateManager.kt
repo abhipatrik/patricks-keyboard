@@ -52,6 +52,16 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 25,
+            versionName = "1.0.24",
+            title = "Transparent Rounded Corner Edges",
+            highlights = listOf(
+                "Added dedicated translucent IME window theme with PixelFormat.TRANSPARENT",
+                "Clears DecorView, content, inputArea, and every ancestor wrapper view inside the IME window",
+                "Disabled Android navigation bar contrast scrim & dim behind window"
+            )
+        ),
+        ReleaseNote(
             versionCode = 24,
             versionName = "1.0.23",
             title = "Unclipped Top-Row Key Popups",

@@ -52,6 +52,16 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 21,
+            versionName = "1.0.20",
+            title = "Optical Glass Dial & Haptics Revert",
+            highlights = listOf(
+                "Redesigned Key Sound Volume slider as an optical liquid-glass ruler dial with prism edge refraction & glowing gold needle",
+                "Tap left/right to nudge ±5% or drag smoothly with live audio preview",
+                "Reverted Haptic engine and Off / Light / iPhone / Strong preset row back to v1.0.18"
+            )
+        ),
+        ReleaseNote(
             versionCode = 20,
             versionName = "1.0.19",
             title = "Adjustable Haptic Strength",

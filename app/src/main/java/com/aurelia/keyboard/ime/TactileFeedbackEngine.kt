@@ -65,10 +65,9 @@ class TactileFeedbackEngine(context: Context) {
         kind: EventKind,
         hapticLevel: HapticLevel,
         soundEnabled: Boolean,
-        soundVolume: Float = 0.85f,
-        hapticStrength: Float = 0.60f
+        soundVolume: Float = 0.85f
     ) {
-        triggerHaptic(view, kind, hapticLevel, hapticStrength)
+        triggerHaptic(view, kind, hapticLevel)
         if (soundEnabled && kind != EventKind.TICK) {
             playIosSound(kind, soundVolume)
         }
@@ -88,18 +87,11 @@ class TactileFeedbackEngine(context: Context) {
         soundPool.play(sid, vol, vol, 1, 0, 1.0f)
     }
 
-    private fun triggerHaptic(view: View, kind: EventKind, level: HapticLevel, strength: Float) {
-        if (level == HapticLevel.OFF || strength <= 0.01f) return
-        val s = strength.coerceIn(0.05f, 1.0f)
-        val scaled = when (kind) {
-            EventKind.TICK -> (s * 0.55f).coerceIn(0.05f, 1.0f)
-            EventKind.SPACE, EventKind.RETURN -> (s * 1.12f).coerceIn(0.05f, 1.0f)
-            else -> s
-        }
-
+    private fun triggerHaptic(view: View, kind: EventKind, level: HapticLevel) {
+        if (level == HapticLevel.OFF) return
         val vib = vibrator
         if (vib == null || !vib.hasVibrator()) {
-            val constant = if (scaled < 0.45f || kind == EventKind.TICK) {
+            val constant = if (level == HapticLevel.DELICATE || kind == EventKind.TICK) {
                 HapticFeedbackConstants.CLOCK_TICK
             } else {
                 HapticFeedbackConstants.KEYBOARD_TAP
@@ -109,41 +101,34 @@ class TactileFeedbackEngine(context: Context) {
         }
 
         try {
-            // 1. Best experience on Android 11+ (API 30+): smooth continuous LRA primitive scaling!
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val primitive = if (kind == EventKind.SPACE || kind == EventKind.RETURN || scaled >= 0.72f) {
-                    VibrationEffect.Composition.PRIMITIVE_CLICK
-                } else {
-                    VibrationEffect.Composition.PRIMITIVE_TICK
-                }
-                if (vib.areAllPrimitivesSupported(primitive)) {
-                    val effect = VibrationEffect.startComposition()
-                        .addPrimitive(primitive, scaled)
-                        .compose()
-                    vib.vibrate(effect)
-                    return
-                }
-            }
-
-            // 2. Amplitude-controlled crisp one-shot pulse (API 26+)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vib.hasAmplitudeControl()) {
-                val durationMs = (3L + (scaled * 9f).toLong()).coerceIn(3L, 12L)
-                val amp = (28 + (scaled * 227f).toInt()).coerceIn(1, 255)
-                vib.vibrate(VibrationEffect.createOneShot(durationMs, amp))
-                return
-            }
-
-            // 3. Predefined fallback (API 29+)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val effectId = when {
-                    kind == EventKind.TICK || scaled < 0.45f -> VibrationEffect.EFFECT_TICK
-                    scaled < 0.80f -> VibrationEffect.EFFECT_CLICK
-                    else -> VibrationEffect.EFFECT_HEAVY_CLICK
+                    kind == EventKind.TICK -> VibrationEffect.EFFECT_TICK
+                    level == HapticLevel.DELICATE -> VibrationEffect.EFFECT_TICK
+                    level == HapticLevel.CRISP && (kind == EventKind.SPACE || kind == EventKind.RETURN) -> VibrationEffect.EFFECT_CLICK
+                    level == HapticLevel.CRISP -> VibrationEffect.EFFECT_TICK
+                    level == HapticLevel.TACTILE && (kind == EventKind.SPACE || kind == EventKind.RETURN) -> VibrationEffect.EFFECT_HEAVY_CLICK
+                    else -> VibrationEffect.EFFECT_CLICK
                 }
                 vib.vibrate(VibrationEffect.createPredefined(effectId))
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val durationMs = (3L + (scaled * 8f).toLong()).coerceIn(3L, 11L)
-                vib.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+                val durationMs = when (level) {
+                    HapticLevel.DELICATE -> 3L
+                    HapticLevel.CRISP -> if (kind == EventKind.SPACE || kind == EventKind.RETURN) 6L else 4L
+                    HapticLevel.TACTILE -> if (kind == EventKind.SPACE || kind == EventKind.RETURN) 8L else 6L
+                    HapticLevel.OFF -> return
+                }
+                val amp = when (level) {
+                    HapticLevel.DELICATE -> 70
+                    HapticLevel.CRISP -> 140
+                    HapticLevel.TACTILE -> 225
+                    HapticLevel.OFF -> 0
+                }
+                if (vib.hasAmplitudeControl()) {
+                    vib.vibrate(VibrationEffect.createOneShot(durationMs, amp))
+                } else {
+                    vib.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+                }
             }
         } catch (_: Throwable) {
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)

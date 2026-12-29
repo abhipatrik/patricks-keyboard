@@ -54,6 +54,16 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 37,
+            versionName = "1.1.9",
+            title = "Smart Bottom Padding & Adaptive Height Across All Phones",
+            highlights = listOf(
+                "Fixed double-counted bottom gap above 3-button and gesture navigation bars using real screen-overlap detection",
+                "Removed blind navigation bar fallback that added ~48dp extra empty space on Samsung, OnePlus & budget phones",
+                "Added smart screen-height scaling so shorter phones keep crisp compact proportions while tall phones stay unchanged"
+            )
+        ),
+        ReleaseNote(
             versionCode = 36,
             versionName = "1.1.8",
             title = "Rich Luxury Open Animation, Privacy First & Blank-Field Suggestions",

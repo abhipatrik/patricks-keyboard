@@ -296,18 +296,20 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            val tappable = insets.getInsets(WindowInsetsCompat.Type.tappableElement())
-            val mandatory = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
             v.setPadding(maxOf(nav.left, cutout.left), 0, maxOf(nav.right, cutout.right), 0)
-            detectedBottomInsetPx = maxOf(nav.bottom, tappable.bottom, mandatory.bottom)
+            detectedBottomInsetPx = nav.bottom
             updateBottomSpacer()
+            v.post { updateBottomSpacer() }
             insets
         }
 
         refreshVisuals()
         updateSuggestions()
-        root.post { syncNavigationBarStyle() }
+        root.post {
+            syncNavigationBarStyle()
+            updateBottomSpacer()
+        }
         return root
     }
 
@@ -317,10 +319,9 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             ViewCompat.requestApplyInsets(root)
             ViewCompat.getRootWindowInsets(root)?.let { insets ->
                 val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-                val tappable = insets.getInsets(WindowInsetsCompat.Type.tappableElement())
-                val mandatory = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())
-                detectedBottomInsetPx = maxOf(detectedBottomInsetPx, nav.bottom, tappable.bottom, mandatory.bottom)
+                detectedBottomInsetPx = nav.bottom
             }
+            root.post { updateBottomSpacer() }
         }
         updateBottomSpacer()
         syncNavigationBarStyle()
@@ -480,17 +481,40 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         }
     }
 
-    private fun computeBottomSpacerPx(): Int {
-        val maxAuto = dp(68f)
-        val systemInset = when {
-            detectedBottomInsetPx > 0 -> (detectedBottomInsetPx + dp(2f)).coerceAtMost(maxAuto)
-            else -> {
-                val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
-                val fallback = if (resId > 0) resources.getDimensionPixelSize(resId) else dp(42f)
-                fallback.coerceIn(dp(24f), dp(56f))
+    private fun getRealScreenHeightPx(): Int {
+        return try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                wm.currentWindowMetrics.bounds.height()
+            } else {
+                val dm = android.util.DisplayMetrics()
+                @Suppress("DEPRECATION")
+                wm?.defaultDisplay?.getRealMetrics(dm)
+                if (dm.heightPixels > 0) dm.heightPixels else resources.displayMetrics.heightPixels
             }
+        } catch (_: Throwable) {
+            resources.displayMetrics.heightPixels
         }
-        return systemInset + dp(settings.bottomOffsetDp)
+    }
+
+    private fun computeBottomSpacerPx(): Int {
+        val baseCushion = dp(3f) // clean subtle resting cushion above nav bar / gesture pill
+        val extraUserOffset = dp(settings.bottomOffsetDp)
+        val navPx = detectedBottomInsetPx.coerceAtMost(dp(56f))
+        val root = rootContainer
+        val overlapPx = if (navPx > 0 && root != null && root.height > 0 && root.isAttachedToWindow) {
+            val loc = IntArray(2)
+            root.getLocationOnScreen(loc)
+            val settledBottom = (loc[1] + root.height) - root.translationY.toInt()
+            val screenH = getRealScreenHeightPx()
+            val alreadyClearedBySystem = (screenH - settledBottom).coerceAtLeast(0)
+            (navPx - alreadyClearedBySystem).coerceAtLeast(0)
+        } else {
+            // Never blindly add navigation_bar_height: on Samsung, OnePlus & budget phones
+            // the IME window is already positioned ABOVE the system navigation bar!
+            0
+        }
+        return overlapPx + baseCushion + extraUserOffset
     }
 
     private fun updateBottomSpacer() {

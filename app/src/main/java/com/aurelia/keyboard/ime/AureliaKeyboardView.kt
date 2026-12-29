@@ -254,16 +254,24 @@ class AureliaKeyboardView(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
+        val dm = resources.displayMetrics
+        val screenHeightDp = dm.heightPixels / dm.density.coerceAtLeast(1f)
+        val adaptiveScale = when {
+            screenHeightDp < 520f -> 0.78f // compact / landscape
+            screenHeightDp < 800f -> (screenHeightDp / 800f).coerceIn(0.84f, 1.0f) // shorter budget phones
+            else -> 1.0f // taller phones stay 100% untouched
+        }
         val isNum = mode.isNumericPad()
         val baseRowHeight = if (isNum) {
-            dp(43.5f) * settings.keyHeightScale.coerceIn(0.86f, 1.12f)
+            dp(43.5f) * settings.keyHeightScale.coerceIn(0.86f, 1.12f) * adaptiveScale
         } else {
-            dp(39.0f) * settings.keyHeightScale
+            dp(39.0f) * settings.keyHeightScale * adaptiveScale
         }
         val rowCount = if (!isNum && settings.showNumberRow && mode == KeyboardMode.ALPHA) 5 else 4
-        val topPad = if (isNum) dp(7.0f) else dp(4.5f)
-        val bottomPad = if (isNum) dp(7.0f) else dp(4.5f)
-        val rowGap = if (isNum) dp(6.5f) else dp(5.5f)
+        val padScale = adaptiveScale.coerceAtLeast(0.86f)
+        val topPad = (if (isNum) dp(7.0f) else dp(4.5f)) * padScale
+        val bottomPad = (if (isNum) dp(7.0f) else dp(4.5f)) * padScale
+        val rowGap = (if (isNum) dp(6.5f) else dp(5.5f)) * padScale
         val desiredHeight = (topPad + bottomPad + rowCount * baseRowHeight + (rowCount - 1) * rowGap).toInt()
         setMeasuredDimension(width, desiredHeight)
     }

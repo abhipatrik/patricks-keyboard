@@ -54,6 +54,16 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 36,
+            versionName = "1.1.8",
+            title = "Rich Luxury Open Animation, Privacy First & Blank-Field Suggestions",
+            highlights = listOf(
+                "Upgraded keyboard open animation with a visible, velvet sheet glide + subtle scale settle + staggered key grid & strip entrance",
+                "Added dedicated Privacy First card inside About (100% offline typing, zero tracking/ads, local auto-expiring clipboard & no cloud backup)",
+                "Restored smart starter suggestions when a text box is empty while keeping the one-tap clipboard paste chip intact"
+            )
+        ),
+        ReleaseNote(
             versionCode = 35,
             versionName = "1.1.7",
             title = "About Page & Full Features Guide",

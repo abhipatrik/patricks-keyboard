@@ -2,13 +2,13 @@
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:shareInterpolator="false">
     <translate
-        android:duration="340"
+        android:duration="380"
         android:fromYDelta="100%p"
         android:toYDelta="0%p"
         android:interpolator="@interpolator/luxury_ease_out" />
     <alpha
-        android:duration="210"
-        android:fromAlpha="0.85"
+        android:duration="260"
+        android:fromAlpha="0.65"
         android:toAlpha="1.0"
         android:interpolator="@interpolator/luxury_ease_out" />
 </set>

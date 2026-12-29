@@ -111,7 +111,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private var lastStripSig: String? = null
     private var isMovingCursor = false
     private var lastWindowShownMs = 0L
-    private val luxuryEaseOut = PathInterpolator(0.16f, 1.0f, 0.30f, 1.0f)
+    private val luxuryEaseOut = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
 
     private val dp: (Float) -> Int = { value ->
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
@@ -328,8 +328,15 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     override fun onWindowHidden() {
+        rootContainer?.animate()?.cancel()
         keyboardView?.animate()?.cancel()
         stripContainer?.animate()?.cancel()
+        rootContainer?.apply {
+            translationY = 0f
+            scaleX = 1f
+            scaleY = 1f
+            alpha = 1f
+        }
         keyboardView?.apply { translationY = 0f; alpha = 1f }
         stripContainer?.apply { translationY = 0f; alpha = 1f }
         isMovingCursor = false
@@ -341,31 +348,60 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         if (now - lastWindowShownMs < 180L) return
         lastWindowShownMs = now
 
+        val root = rootContainer ?: return
         val kb = keyboardView
         val strip = stripContainer
 
-        if (kb != null && kb.visibility == View.VISIBLE) {
-            kb.animate().cancel()
-            kb.translationY = dp(20f).toFloat()
-            kb.alpha = 0.72f
-            kb.animate()
+        val runAnim = {
+            val h = root.height.toFloat()
+            val sheetOffset = if (h > 0f) (h * 0.44f).coerceIn(dp(90f).toFloat(), dp(148f).toFloat()) else dp(115f).toFloat()
+
+            root.animate().cancel()
+            root.pivotX = root.width * 0.5f
+            root.pivotY = if (h > 0f) h else dp(260f).toFloat()
+            root.translationY = sheetOffset
+            root.scaleX = 0.972f
+            root.scaleY = 0.972f
+            root.alpha = 0.48f
+            root.animate()
                 .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
                 .alpha(1f)
-                .setDuration(310L)
+                .setDuration(390L)
                 .setInterpolator(luxuryEaseOut)
                 .start()
+
+            if (kb != null && kb.visibility == View.VISIBLE) {
+                kb.animate().cancel()
+                kb.translationY = dp(24f).toFloat()
+                kb.alpha = 0.72f
+                kb.animate()
+                    .translationY(0f)
+                    .alpha(1f)
+                    .setStartDelay(24L)
+                    .setDuration(390L)
+                    .setInterpolator(luxuryEaseOut)
+                    .start()
+            }
+            if (strip != null && strip.visibility == View.VISIBLE) {
+                strip.animate().cancel()
+                strip.translationY = dp(18f).toFloat()
+                strip.alpha = 0.0f
+                strip.animate()
+                    .translationY(0f)
+                    .alpha(1f)
+                    .setStartDelay(58L)
+                    .setDuration(350L)
+                    .setInterpolator(luxuryEaseOut)
+                    .start()
+            }
         }
-        if (strip != null && strip.visibility == View.VISIBLE) {
-            strip.animate().cancel()
-            strip.translationY = dp(14f).toFloat()
-            strip.alpha = 0.55f
-            strip.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .setStartDelay(28L)
-                .setDuration(280L)
-                .setInterpolator(luxuryEaseOut)
-                .start()
+
+        if (root.height > 0) {
+            runAnim()
+        } else {
+            root.post { runAnim() }
         }
     }
 
@@ -1285,10 +1321,15 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             return
         }
 
-        // 3. Blank text box: show ONLY one-tap clipboard paste chip if recently copied, else completely BLANK strip!
+        // 3. Blank text box: keep one-tap clipboard paste chip when freshly copied, otherwise show smart starter suggestions!
         if (before.isBlank()) {
-            activePasteChipText = freshClip
-            currentSuggestions = emptyList()
+            if (freshClip != null) {
+                activePasteChipText = freshClip
+                currentSuggestions = emptyList()
+            } else {
+                activePasteChipText = null
+                currentSuggestions = if (settings.smartPredictions) listOf("The", "I", "How") else emptyList()
+            }
             renderSuggestionStrip()
             return
         }

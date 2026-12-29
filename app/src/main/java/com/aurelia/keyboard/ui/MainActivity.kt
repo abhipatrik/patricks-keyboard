@@ -1243,13 +1243,49 @@ private fun PatricksKeyboardStudio(
                             )
                         }
 
+                        // Privacy First Card
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(cardColor)
+                                .border(1.dp, accent.copy(alpha = 0.38f), RoundedCornerShape(18.dp))
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "PRIVACY FIRST",
+                                color = accent,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp
+                            )
+                            Text(
+                                text = "Your typing stays 100% on your device",
+                                color = primaryText,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = listOf(
+                                    "100% offline typing, predictions, autocorrect & glide decoding — nothing you type ever leaves your phone",
+                                    "Zero ads, zero analytics, zero tracking & zero third-party data sharing",
+                                    "Clipboard history is stored locally with automatic expiry (15m–7d or Never)",
+                                    "Cloud backup is disabled (allowBackup=false) to keep personal words & clips private"
+                                ).joinToString("\n") { "• $it" },
+                                color = mutedText,
+                                fontSize = 12.sp,
+                                lineHeight = 17.5.sp
+                            )
+                        }
+
                         // Complete Features Card
                         val appFeatures = listOf(
                             "Adaptive & Curated Themes" to "Dynamic Light/Dark System Adaptive theme plus multiple curated finishes with Key Height, Corner Softness & Bottom Lift optical dial sliders.",
                             "Fast-Typing Engine" to "Multi-touch FIFO tap ordering, nearest-edge hit bias, chorded Shift+Key support, auto-capitalize & double-space period.",
                             "Accurate Glide Typing" to "Full untruncated swipe path capture with monotonic waypoint order and direction-cosine scoring.",
                             "Smart Predictions & Typo Recovery" to "Multi-layer offline English & Hinglish engine (935K+ lexicon, bigrams, trigrams, phonetic & consonant-skeleton typo recovery, on-device learning & Backspace undo auto-correct).",
-                            "Clean Suggestion Strip" to "Stays blank on empty fields, displays smart completions after typing, adjustable height (22–56 dp) & hide/unhide control.",
+                            "Clean Suggestion Strip" to "Smart starter suggestions on empty fields, live predictions while typing, adjustable height (22–56 dp) & hide/unhide control.",
                             "One-Tap Clipboard & History" to "Freshly copied clip chip in the strip for instant paste, built-in Clips drawer with copy icon, pin, delete & auto-delete timer (15m–7d / Never).",
                             "Smart Number Pad & Email Mode" to "Automatic dialer-style Number, Phone & Decimal keypad in numeric fields and @ / @gmail.com / .com domain suggestions in email fields.",
                             "2D Cursor Trackpad" to "Hold & slide the spacebar with a clean morphing 'Move cursor' overlay for smooth Up, Down, Left & Right cursor control.",

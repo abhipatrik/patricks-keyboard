@@ -663,37 +663,29 @@ class AureliaKeyboardView(context: Context) : View(context) {
             val useMorph = settings.popupMorphAnimation
 
             if (pw.isShowing) {
+                // ALWAYS snap immediately to the pressed key so fast typing never leaves the popup mid-flight!
+                popupCurX = targetX; popupCurY = targetY; popupCurW = totalW; popupCurH = totalH
+                pw.update(targetX.toInt(), targetY.toInt(), totalW.toInt(), totalH.toInt())
                 if (useMorph) {
-                    val startX = popupCurX
-                    val startY = popupCurY
-                    val startW = popupCurW
-                    val startH = popupCurH
+                    bubble.morphScale = 0.80f
+                    bubble.morphOffsetY = dp(6f)
+                    bubble.morphAlpha = 0.62f
+                    bubble.invalidate()
                     popupMorphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                        duration = 90L
+                        duration = 72L
                         interpolator = popMorphInterpolator
                         addUpdateListener { anim ->
                             val t = anim.animatedValue as Float
-                            val x = startX + (targetX - startX) * t
-                            val y = startY + (targetY - startY) * t
-                            val w = startW + (totalW - startW) * t
-                            val h = startH + (totalH - startH) * t
-                            popupCurX = x; popupCurY = y; popupCurW = w; popupCurH = h
-                            bubble.morphScale = 0.88f + 0.12f * t
-                            bubble.morphOffsetY = dp(3f) * (1f - t)
-                            bubble.morphAlpha = 1f
+                            bubble.morphScale = 0.80f + 0.20f * t
+                            bubble.morphOffsetY = dp(6f) * (1f - t)
+                            bubble.morphAlpha = 0.62f + 0.38f * t
                             bubble.invalidate()
-                            try {
-                                if (pw.isShowing) pw.update(x.toInt(), y.toInt(), w.toInt(), h.toInt())
-                            } catch (_: Throwable) {
-                            }
                         }
                         start()
                     }
                 } else {
-                    popupCurX = targetX; popupCurY = targetY; popupCurW = totalW; popupCurH = totalH
                     bubble.morphScale = 1f; bubble.morphOffsetY = 0f; bubble.morphAlpha = 1f
                     bubble.invalidate()
-                    pw.update(targetX.toInt(), targetY.toInt(), totalW.toInt(), totalH.toInt())
                 }
             } else {
                 popupCurX = targetX; popupCurY = targetY; popupCurW = totalW; popupCurH = totalH

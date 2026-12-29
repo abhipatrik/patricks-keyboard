@@ -1,6 +1,6 @@
 {
-  "versionCode": 28,
-  "versionName": "1.1.0",
+  "versionCode": 29,
+  "versionName": "1.1.1",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Faster typing accuracy boost: nearest-edge hit detection, proper Shift+Key chord support & stricter Glide guard\n• Smooth morph spring transition on floating key popups (pop-in, key-to-key glide morph, shrink+fade release)\n• Enter key inserts a clean new line everywhere (WhatsApp won't hide keyboard!) — toggleable in settings\n• 2D Spacebar Trackpad cursor moves UP, DOWN, LEFT & RIGHT smoothly\n• Inbuilt Clipboard Manager (long-press Emoji or Clips tab) with Pin, Delete, Clear & auto-delete timer (15m–7d / Never)\n• Smarter Gboard-style predictions with on-device user trigram learning & Hinglish sentence boost\n• All settings smartly reorganized into 7 sleek collapsible sub-settings categories"
+  "changelog": "• Key popups now snap instantaneously to every pressed key during fast typing with a crisp in-place morph pulse\n• Background JobScheduler checks automatically even when the app is closed (every 15m + 2m while typing)\n• Update notification shows ONLY the Update button (zero What's New) — tapping it downloads directly in the notification bar with live progress and shows an Install button when done\n• What's New now appears only inside the app and shows only the current version inside the new Updates page\n• All 8 settings categories now open as smooth slide-in sub-screens with a top Back button\n• Disabled app backup (allowBackup=false) for stronger keyboard & clipboard privacy"
 }

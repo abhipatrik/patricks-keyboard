@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -33,6 +33,27 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Starts in-notification APK download when user taps Update button -->
+        <receiver
+            android:name=".update.UpdateActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.aurelia.keyboard.ACTION_START_UPDATE_DOWNLOAD" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Periodic background update check (no app open required) -->
+        <service
+            android:name=".update.UpdateCheckJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- In-notification background APK downloader -->
+        <service
+            android:name=".update.UpdateDownloadJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Studio & Inbuilt Updater Activity -->
         <activity

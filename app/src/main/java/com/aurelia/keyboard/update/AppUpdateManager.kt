@@ -52,6 +52,19 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 29,
+            versionName = "1.1.1",
+            title = "Instant Popups, Slide Settings & In-Notification Updates",
+            highlights = listOf(
+                "Key popups now snap instantaneously to every pressed key during fast typing with a crisp in-place morph pulse",
+                "Background JobScheduler checks automatically even when the app is closed (every 15m + 2m while typing)",
+                "Update notification shows ONLY the Update button (zero What's New) — tapping it downloads directly in the notification bar with progress and shows an Install button when done",
+                "What's New now appears only inside the app and shows only the current version inside the new Updates page",
+                "All 8 settings categories now open as smooth slide-in sub-screens with a top Back button",
+                "Disabled app backup (allowBackup=false) for stronger keyboard & clipboard privacy"
+            )
+        ),
+        ReleaseNote(
             versionCode = 28,
             versionName = "1.1.0",
             title = "Major Upgrade: Morph Popups, 2D Cursor, Clipboard & Smart Settings",

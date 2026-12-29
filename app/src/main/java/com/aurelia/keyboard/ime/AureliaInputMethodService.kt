@@ -120,7 +120,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         if (isCheckingUpdateInBg) return
         val now = System.currentTimeMillis()
         val last = prefs.getLastUpdateCheckMs()
-        if (!force && now - last < 15 * 60 * 1000L) return
+        if (!force && now - last < 2 * 60 * 1000L) return
         isCheckingUpdateInBg = true
         prefs.setLastUpdateCheckMs(now)
         scope.launch(Dispatchers.IO) {
@@ -160,6 +160,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                 refreshVisuals()
             }
         }
+        UpdateNotificationHelper.schedulePeriodicUpdateCheck(this)
         maybeCheckUpdateInBackground(force = true)
     }
 

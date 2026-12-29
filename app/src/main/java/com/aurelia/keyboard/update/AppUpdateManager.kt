@@ -52,6 +52,15 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 27,
+            versionName = "1.0.26",
+            title = "Adaptive Light & Dark Glass Dial Sliders",
+            highlights = listOf(
+                "All 5 optical liquid-glass dial sliders now automatically switch between frosted white (Light Mode) and obsidian black (Dark Mode)",
+                "Light mode dials feature crisp dark slate ticks, optical cyan/orange prism refraction, and high-contrast amber gold needle & readout"
+            )
+        ),
+        ReleaseNote(
             versionCode = 26,
             versionName = "1.0.25",
             title = "WhatsApp Corner Fix & Permanent Update Alert",

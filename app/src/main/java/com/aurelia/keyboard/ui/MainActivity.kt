@@ -564,6 +564,7 @@ private fun PatricksKeyboardStudio(
                     value = settings.keySoundVolume,
                     valueRange = 0.05f..1.0f,
                     enabled = settings.keySoundEnabled,
+                    isLight = activeTheme.isLight,
                     onValueChange = { v -> prefs.update { it.copy(keySoundVolume = v) } },
                     onStepPreview = { v ->
                         if (settings.keySoundEnabled) {
@@ -650,6 +651,7 @@ private fun PatricksKeyboardStudio(
             OpticalGlassDialSlider(
                 value = settings.keyHeightScale,
                 valueRange = 0.65f..1.15f,
+                isLight = activeTheme.isLight,
                 displayScale = 100f,
                 tickUnitStep = 2f,
                 tapDeltaUnits = 2,
@@ -666,6 +668,7 @@ private fun PatricksKeyboardStudio(
             OpticalGlassDialSlider(
                 value = settings.cornerRadiusDp,
                 valueRange = 0.0f..22.0f,
+                isLight = activeTheme.isLight,
                 displayScale = 1f,
                 tickUnitStep = 1f,
                 tapDeltaUnits = 1,
@@ -687,6 +690,7 @@ private fun PatricksKeyboardStudio(
             OpticalGlassDialSlider(
                 value = settings.bottomOffsetDp,
                 valueRange = 0f..36f,
+                isLight = activeTheme.isLight,
                 displayScale = 1f,
                 tickUnitStep = 1f,
                 tapDeltaUnits = 2,
@@ -768,6 +772,7 @@ private fun PatricksKeyboardStudio(
                     value = settings.suggestionStripHeightDp,
                     valueRange = 22f..56f,
                     enabled = settings.showSuggestionStrip,
+                    isLight = activeTheme.isLight,
                     displayScale = 1f,
                     tickUnitStep = 1f,
                     tapDeltaUnits = 2,

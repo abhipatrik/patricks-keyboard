@@ -62,6 +62,7 @@ fun OpticalGlassDialSlider(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float> = 0.05f..1.0f,
     enabled: Boolean = true,
+    isLight: Boolean = false,
     displayScale: Float = 100f,
     tickUnitStep: Float = 2f,
     tapDeltaUnits: Int = 5,
@@ -102,14 +103,59 @@ fun OpticalGlassDialSlider(
     val displayedInt = displayedUnits.roundToInt().coerceIn(minUnit, maxUnit)
 
     val goldPrimary by animateColorAsState(
-        targetValue = if (enabled) Color(0xFFFFD60A) else Color(0xFF71717A),
-        animationSpec = tween(180),
+        targetValue = when {
+            !enabled && isLight -> Color(0xFF94A3B8)
+            !enabled -> Color(0xFF71717A)
+            isLight -> Color(0xFFD97706)
+            else -> Color(0xFFFFD60A)
+        },
+        animationSpec = tween(220),
         label = "dialGold"
     )
+    val needlePrimary by animateColorAsState(
+        targetValue = when {
+            !enabled && isLight -> Color(0xFF94A3B8)
+            !enabled -> Color(0xFF71717A)
+            isLight -> Color(0xFFF59E0B)
+            else -> Color(0xFFFFD60A)
+        },
+        animationSpec = tween(220),
+        label = "dialNeedle"
+    )
     val goldCore by animateColorAsState(
-        targetValue = if (enabled) Color(0xFFFEF9C3) else Color(0xFFA1A1AA),
-        animationSpec = tween(180),
+        targetValue = when {
+            !enabled && isLight -> Color(0xFFCBD5E1)
+            !enabled -> Color(0xFFA1A1AA)
+            isLight -> Color(0xFFFEF3C7)
+            else -> Color(0xFFFEF9C3)
+        },
+        animationSpec = tween(220),
         label = "dialGoldCore"
+    )
+    val outerTopColor by animateColorAsState(
+        targetValue = if (isLight) Color(0xFFF1F4F9) else Color(0xFF0A0A0D),
+        animationSpec = tween(220),
+        label = "dialOuterTop"
+    )
+    val outerBottomColor by animateColorAsState(
+        targetValue = if (isLight) Color(0xFFE4E9F2) else Color(0xFF020203),
+        animationSpec = tween(220),
+        label = "dialOuterBottom"
+    )
+    val loupeTopColor by animateColorAsState(
+        targetValue = if (isLight) Color(0xFFFFFFFF) else Color(0xFF1D1D22),
+        animationSpec = tween(220),
+        label = "dialLoupeTop"
+    )
+    val loupeMidColor by animateColorAsState(
+        targetValue = if (isLight) Color(0xFFF8FAFC) else Color(0xFF141418),
+        animationSpec = tween(220),
+        label = "dialLoupeMid"
+    )
+    val loupeBottomColor by animateColorAsState(
+        targetValue = if (isLight) Color(0xFFEBEEF5) else Color(0xFF0A0A0D),
+        animationSpec = tween(220),
+        label = "dialLoupeBottom"
     )
 
     Box(
@@ -212,17 +258,18 @@ fun OpticalGlassDialSlider(
             val innerStroke = 1.95.dp.toPx()
             val alphaScale = if (enabled) 1f else 0.42f
 
-            // 1. Matte black outer capsule
+            // 1. Matte black (dark mode) or frosted porcelain white (light mode) outer capsule
             clipPath(outerPath) {
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF0A0A0D), Color(0xFF020203)),
+                        colors = listOf(outerTopColor, outerBottomColor),
                         startY = 0f,
                         endY = h
                     )
                 )
 
                 // 2. Outer dim ticks fading toward capsule edges
+                val outerTickBase = if (isLight) Color(0xFF334155) else Color(0xFFE5E7EB)
                 val visibleSpanUnits = (w * 0.6f / tickSpacingPx) * tickUnitStep
                 val startTick = floor((displayedUnits - visibleSpanUnits) / tickUnitStep).toInt()
                 val endTick = ceil((displayedUnits + visibleSpanUnits) / tickUnitStep).toInt()
@@ -241,10 +288,10 @@ fun OpticalGlassDialSlider(
                     val outOfRange = if (unitVal < minUnit || unitVal > maxUnit) 0.18f else 1f
                     val isMajor = (tIdx % 5 == 0)
                     val th = if (isMajor) tickHeightOuter * 1.12f else tickHeightOuter
-                    val tickAlpha = (0.78f * edgeFade * outOfRange * alphaScale).coerceIn(0f, 1f)
+                    val tickAlpha = ((if (isLight) 0.58f else 0.78f) * edgeFade * outOfRange * alphaScale).coerceIn(0f, 1f)
                     if (tickAlpha > 0.02f) {
                         drawLine(
-                            color = Color(0xFFE5E7EB).copy(alpha = tickAlpha),
+                            color = outerTickBase.copy(alpha = tickAlpha),
                             start = Offset(x, tickBottomOuter - th),
                             end = Offset(x, tickBottomOuter),
                             strokeWidth = outerStroke,
@@ -257,19 +304,15 @@ fun OpticalGlassDialSlider(
             // Outer capsule hairline border
             drawPath(
                 path = outerPath,
-                color = Color.White.copy(alpha = 0.09f),
+                color = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.09f),
                 style = Stroke(width = 0.9.dp.toPx())
             )
 
-            // 3. Smoked liquid-glass stadium loupe
+            // 3. Liquid-glass stadium loupe (smoked glass in dark mode, clear crystal glass in light mode)
             clipPath(loupePath) {
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF1D1D22),
-                            Color(0xFF141418),
-                            Color(0xFF0A0A0D)
-                        ),
+                        colors = listOf(loupeTopColor, loupeMidColor, loupeBottomColor),
                         startY = loupeTop,
                         endY = loupeTop + loupeH
                     ),
@@ -281,7 +324,7 @@ fun OpticalGlassDialSlider(
                 drawOval(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.09f),
+                            Color.White.copy(alpha = if (isLight) 0.75f else 0.09f),
                             Color.Transparent
                         ),
                         center = Offset(centerX, loupeTop + loupeH * 0.12f),
@@ -293,11 +336,15 @@ fun OpticalGlassDialSlider(
 
                 // Subtle bottom-left and bottom-right prism aura hugging curved glass walls
                 if (enabled) {
+                    val blueAura = if (isLight) 0.15f else 0.24f
+                    val cyanAura = if (isLight) 0.07f else 0.10f
+                    val redAura = if (isLight) 0.12f else 0.20f
+                    val orangeAura = if (isLight) 0.06f else 0.10f
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color(0xFF2563EB).copy(alpha = 0.24f),
-                                Color(0xFF38BDF8).copy(alpha = 0.10f),
+                                Color(0xFF2563EB).copy(alpha = blueAura),
+                                Color(0xFF38BDF8).copy(alpha = cyanAura),
                                 Color.Transparent
                             ),
                             center = Offset(loupeLeft + loupeRadius * 0.25f, loupeTop + loupeH * 0.72f),
@@ -309,8 +356,8 @@ fun OpticalGlassDialSlider(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color(0xFFEF4444).copy(alpha = 0.20f),
-                                Color(0xFFF97316).copy(alpha = 0.10f),
+                                Color(0xFFEF4444).copy(alpha = redAura),
+                                Color(0xFFF97316).copy(alpha = orangeAura),
                                 Color.Transparent
                             ),
                             center = Offset(loupeLeft + loupeRadius * 0.56f, loupeTop + loupeH * 0.82f),
@@ -322,8 +369,8 @@ fun OpticalGlassDialSlider(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color(0xFF2563EB).copy(alpha = 0.24f),
-                                Color(0xFF38BDF8).copy(alpha = 0.10f),
+                                Color(0xFF2563EB).copy(alpha = blueAura),
+                                Color(0xFF38BDF8).copy(alpha = cyanAura),
                                 Color.Transparent
                             ),
                             center = Offset(loupeLeft + loupeW - loupeRadius * 0.25f, loupeTop + loupeH * 0.72f),
@@ -335,8 +382,8 @@ fun OpticalGlassDialSlider(
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color(0xFFEF4444).copy(alpha = 0.20f),
-                                Color(0xFFF97316).copy(alpha = 0.10f),
+                                Color(0xFFEF4444).copy(alpha = redAura),
+                                Color(0xFFF97316).copy(alpha = orangeAura),
                                 Color.Transparent
                             ),
                             center = Offset(loupeLeft + loupeW - loupeRadius * 0.56f, loupeTop + loupeH * 0.82f),
@@ -348,6 +395,11 @@ fun OpticalGlassDialSlider(
                 }
 
                 // 4. Magnified + Chromatically Refracted Ticks inside the glass lens
+                val innerTickCore = if (isLight) Color(0xFF0F172A) else Color(0xFFF8FAFC)
+                val prismBlueColor = if (isLight) Color(0xFF0284C7) else Color(0xFF38BDF8)
+                val prismRedColor = if (isLight) Color(0xFFEA580C) else Color(0xFFF97316)
+                val prismBlend = if (isLight) BlendMode.Multiply else BlendMode.Screen
+
                 val innerSpanUnits = (loupeHalfW * 1.25f / tickSpacingPx) * tickUnitStep
                 val startInner = floor((displayedUnits - innerSpanUnits) / tickUnitStep).toInt()
                 val endInner = ceil((displayedUnits + innerSpanUnits) / tickUnitStep).toInt()
@@ -376,7 +428,7 @@ fun OpticalGlassDialSlider(
                     val yTop = tickBottomInner - th
                     val yBot = tickBottomInner
 
-                    // Near the curved left/right glass walls: bend ticks & split RGB/cyan/orange prism channels
+                    // Near the curved left/right glass walls: bend ticks & split cyan/orange prism channels
                     if (absN >= 0.56f) {
                         val bendStrength = ((absN - 0.56f) / 0.44f).coerceIn(0f, 1f)
                         val sideSign = sign(norm)
@@ -406,9 +458,9 @@ fun OpticalGlassDialSlider(
                             }
                             drawPath(
                                 path = bluePath,
-                                color = Color(0xFF38BDF8).copy(alpha = 0.85f * bendAlpha),
+                                color = prismBlueColor.copy(alpha = 0.82f * bendAlpha),
                                 style = Stroke(width = innerStroke * 1.15f, cap = StrokeCap.Round),
-                                blendMode = BlendMode.Screen
+                                blendMode = prismBlend
                             )
                             // Inner warm orange/red refracted fringe
                             val redPath = Path().apply {
@@ -422,23 +474,23 @@ fun OpticalGlassDialSlider(
                             }
                             drawPath(
                                 path = redPath,
-                                color = Color(0xFFF97316).copy(alpha = 0.80f * bendAlpha),
+                                color = prismRedColor.copy(alpha = 0.78f * bendAlpha),
                                 style = Stroke(width = innerStroke * 1.1f, cap = StrokeCap.Round),
-                                blendMode = BlendMode.Screen
+                                blendMode = prismBlend
                             )
                         }
                         if (bendAlpha > 0.04f) {
                             drawPath(
                                 path = tickPath,
-                                color = Color(0xFFF8FAFC).copy(alpha = 0.95f * bendAlpha),
+                                color = innerTickCore.copy(alpha = (if (isLight) 0.88f else 0.95f) * bendAlpha),
                                 style = Stroke(width = innerStroke, cap = StrokeCap.Round)
                             )
                         }
                     } else {
                         // Crisp flat magnified tick inside central lens
-                        val centerAlpha = (0.94f * outOfRange * alphaScale).coerceIn(0f, 1f)
+                        val centerAlpha = ((if (isLight) 0.84f else 0.94f) * outOfRange * alphaScale).coerceIn(0f, 1f)
                         drawLine(
-                            color = Color(0xFFF8FAFC).copy(alpha = centerAlpha),
+                            color = innerTickCore.copy(alpha = centerAlpha),
                             start = Offset(x, yTop),
                             end = Offset(x, yBot),
                             strokeWidth = innerStroke,
@@ -456,14 +508,14 @@ fun OpticalGlassDialSlider(
                 if (enabled) {
                     // Wide warm ambient glow
                     drawRoundRect(
-                        color = Color(0xFFFACC15).copy(alpha = 0.22f),
+                        color = (if (isLight) Color(0xFFF59E0B) else Color(0xFFFACC15)).copy(alpha = if (isLight) 0.18f else 0.22f),
                         topLeft = Offset(needleLeft - 4.5.dp.toPx(), needleTop - 3.dp.toPx()),
                         size = Size(needleW + 9.dp.toPx(), needleH + 6.dp.toPx()),
                         cornerRadius = CornerRadius(needleW, needleW)
                     )
                     // Tight bright halo
                     drawRoundRect(
-                        color = Color(0xFFFDE047).copy(alpha = 0.38f),
+                        color = (if (isLight) Color(0xFFD97706) else Color(0xFFFDE047)).copy(alpha = if (isLight) 0.26f else 0.38f),
                         topLeft = Offset(needleLeft - 1.8.dp.toPx(), needleTop - 1.2.dp.toPx()),
                         size = Size(needleW + 3.6.dp.toPx(), needleH + 2.4.dp.toPx()),
                         cornerRadius = CornerRadius(needleW * 0.75f, needleW * 0.75f)
@@ -474,9 +526,9 @@ fun OpticalGlassDialSlider(
                 drawRoundRect(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
-                            goldPrimary.copy(alpha = 0.92f),
+                            needlePrimary.copy(alpha = 0.94f),
                             goldCore,
-                            goldPrimary.copy(alpha = 0.92f)
+                            needlePrimary.copy(alpha = 0.94f)
                         ),
                         startX = needleLeft,
                         endX = needleLeft + needleW
@@ -499,11 +551,19 @@ fun OpticalGlassDialSlider(
             drawPath(
                 path = loupePath,
                 brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.28f),
-                        Color.White.copy(alpha = 0.08f),
-                        Color.White.copy(alpha = 0.16f)
-                    ),
+                    colors = if (isLight) {
+                        listOf(
+                            Color.White.copy(alpha = 0.92f),
+                            Color.Black.copy(alpha = 0.10f),
+                            Color.Black.copy(alpha = 0.15f)
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.08f),
+                            Color.White.copy(alpha = 0.16f)
+                        )
+                    },
                     startY = loupeTop,
                     endY = loupeTop + loupeH
                 ),

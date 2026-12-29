@@ -56,7 +56,7 @@ data class AureliaSettings(
     val showPeriodKey: Boolean = false,
     val revealHiddenOnShift: Boolean = false,
     val showKeyPopup: Boolean = true,
-    val popupMorphAnimation: Boolean = true,
+    val popupMorphAnimation: Boolean = false,
     val fastTypingAccuracy: Boolean = true,
     val enterInsertsNewLine: Boolean = true,
     val enableGlideTyping: Boolean = true,
@@ -84,6 +84,18 @@ class AureliaPreferences(context: Context) {
                 .putBoolean(KEY_SHOW_PERIOD, false)
                 .putBoolean(KEY_REVEAL_ON_SHIFT, false)
                 .putBoolean(KEY_LAYOUT_109_APPLIED, true)
+                .apply()
+        }
+        if (!prefs.getBoolean(KEY_DEFAULTS_112_APPLIED, false)) {
+            prefs.edit()
+                .putBoolean(KEY_POPUP_MORPH, false)
+                .putBoolean(KEY_FAST_TYPING, true)
+                .putBoolean(KEY_ENTER_NEWLINE, true)
+                .putBoolean(KEY_TRACKPAD, true)
+                .putBoolean(KEY_TRACKPAD_2D, true)
+                .putBoolean(KEY_SMOOTH_CURSOR, true)
+                .putBoolean(KEY_PREDICTIONS, true)
+                .putBoolean(KEY_DEFAULTS_112_APPLIED, true)
                 .apply()
         }
     }
@@ -395,7 +407,7 @@ class AureliaPreferences(context: Context) {
             showPeriodKey = prefs.getBoolean(KEY_SHOW_PERIOD, false),
             revealHiddenOnShift = prefs.getBoolean(KEY_REVEAL_ON_SHIFT, false),
             showKeyPopup = prefs.getBoolean(KEY_POPUP, true),
-            popupMorphAnimation = prefs.getBoolean(KEY_POPUP_MORPH, true),
+            popupMorphAnimation = prefs.getBoolean(KEY_POPUP_MORPH, false),
             fastTypingAccuracy = prefs.getBoolean(KEY_FAST_TYPING, true),
             enterInsertsNewLine = prefs.getBoolean(KEY_ENTER_NEWLINE, true),
             enableGlideTyping = prefs.getBoolean(KEY_GLIDE, true),
@@ -428,6 +440,7 @@ class AureliaPreferences(context: Context) {
         private const val KEY_SHOW_PERIOD = "show_period_key"
         private const val KEY_REVEAL_ON_SHIFT = "reveal_hidden_on_shift"
         private const val KEY_LAYOUT_109_APPLIED = "layout_109_applied"
+        private const val KEY_DEFAULTS_112_APPLIED = "defaults_112_applied"
         private const val KEY_POPUP = "show_key_popup"
         private const val KEY_POPUP_MORPH = "popup_morph_animation"
         private const val KEY_FAST_TYPING = "fast_typing_accuracy"

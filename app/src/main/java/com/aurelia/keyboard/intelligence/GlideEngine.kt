@@ -8,18 +8,19 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Gboard / SHARK2 inspired high-accuracy geometric glide (swipe) decoder:
- * - Instant 26x26 (startKey, endKey) bucket lookup over 27,000+ English & Hinglish words (~2-4ms!)
- * - Combined Location error + centroid/scale-normalized Shape error
- * - Monotonic ordered Waypoint coverage (verifies trail actually passes near every word letter!)
- * - Arc-length ratio penalty + tight 2-letter guard + log-frequency & contextual bigram priors
+ * High-accuracy SHARK2-inspired geometric glide (swipe) decoder:
+ * - Instant 26x26 (startKey, endKey) spatial bucket pruning
+ * - 32-point resampled Location error + Aspect-preserving Shape error
+ * - Strict monotonic progressive Waypoint coverage (prevents out-of-order matches like "form" vs "from")
+ * - Unit-tangent Direction Cosine error (nails horizontal/vertical/diagonal curves & reversals)
+ * - Calibrated quadratic frequency prior + bigram context + personal word boost
  */
 class GlideEngine(private val predictionEngine: PredictionEngine) {
 
     private companion object {
-        const val SAMPLES = 28
-        const val WAYPOINT_WINDOW = 5
-        const val START_END_RADIUS = 1.48f
+        const val SAMPLES = 32
+        const val WAYPOINT_WINDOW = 6
+        const val START_END_RADIUS = 1.42f
         const val MAX_ANCHOR_KEYS = 4
     }
 
@@ -33,10 +34,10 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
         if (trail.size < 2 || keyCenters.isEmpty()) return emptyList()
         val unit = keyUnitWidth.coerceAtLeast(1f)
 
-        // 1. De-jitter input swipe trail
+        // 1. De-jitter input swipe trail while ALWAYS preserving exact start & end points
         val clean = ArrayList<PointF>(trail.size)
         clean.add(trail.first())
-        val minStep = unit * 0.06f
+        val minStep = unit * 0.045f
         for (i in 1 until trail.size - 1) {
             val prev = clean.last()
             val cur = trail[i]
@@ -53,12 +54,13 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
         val start = clean.first()
         val end = clean.last()
         val trailLen = polylineLength(clean) / unit
-        if (trailLen < 0.45f) return emptyList()
+        if (trailLen < 0.42f) return emptyList()
 
         val resampled = resample(clean, SAMPLES)
         val normTrail = normalizeShape(resampled)
+        val trailDirs = unitDirections(resampled)
 
-        // 2. Find closest start & end keys (instant spatial bucket pruning!)
+        // 2. Find closest start & end keys (instant spatial bucket pruning)
         val startKeys = nearestKeys(start, keyCenters, unit, START_END_RADIUS, MAX_ANCHOR_KEYS)
         val endKeys = nearestKeys(end, keyCenters, unit, START_END_RADIUS, MAX_ANCHOR_KEYS)
         if (startKeys.isEmpty() || endKeys.isEmpty()) return emptyList()
@@ -72,7 +74,6 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
         // 3. Collect & score candidates from nearby (start, end) buckets
         val scored = ArrayList<Pair<String, Float>>(64)
         val seen = HashSet<String>(256)
-
         val keyPts = Array<PointF?>(26) { idx -> keyCenters[('a' + idx).toString()] }
 
         for ((sIdx, startDist) in startKeys) {
@@ -81,7 +82,7 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
                 for (entry in bucket) {
                     val word = entry.word
                     if (!seen.add(word)) continue
-                    val personalBonus = ((personalWords[word] ?: 0).coerceAtMost(8)) * 0.045f
+                    val personalBonus = ((personalWords[word] ?: 0).coerceAtMost(8)) * 0.055f
                     val score = scoreCandidate(
                         word = word,
                         freq = entry.score,
@@ -92,6 +93,7 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
                         trailLen = trailLen,
                         resampled = resampled,
                         normTrail = normTrail,
+                        trailDirs = trailDirs,
                         keyPts = keyPts,
                         unit = unit
                     )
@@ -100,7 +102,7 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
             }
         }
 
-        // 4. Also consider user's personal words not already in the dictionary
+        // 4. Also consider user's personal words not already in core dictionary
         if (personalWords.isNotEmpty()) {
             val sSet = startKeys.map { it.first }.toSet()
             val eSet = endKeys.map { it.first }.toSet()
@@ -116,14 +118,15 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
                 val eDist = hypot(end.x - ep.x, end.y - ep.y) / unit
                 val score = scoreCandidate(
                     word = word,
-                    freq = 640,
-                    personalBonus = count.coerceAtMost(8) * 0.055f,
+                    freq = 720,
+                    personalBonus = count.coerceAtMost(8) * 0.065f,
                     isContextHit = word in contextWords,
                     startDist = sDist,
                     endDist = eDist,
                     trailLen = trailLen,
                     resampled = resampled,
                     normTrail = normTrail,
+                    trailDirs = trailDirs,
                     keyPts = keyPts,
                     unit = unit
                 )
@@ -148,11 +151,14 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
         trailLen: Float,
         resampled: List<PointF>,
         normTrail: List<PointF>,
+        trailDirs: List<PointF>,
         keyPts: Array<PointF?>,
         unit: Float
     ): Float? {
-        // Strict guard so tiny 2-letter words don't hijack real long swipes
-        if (word.length == 2 && (startDist > 0.85f || endDist > 0.85f || trailLen > 3.6f)) {
+        if (word.length < 2) return null
+
+        // Tight guard so tiny 2-letter words don't hijack real long swipes
+        if (word.length == 2 && (startDist > 0.80f || endDist > 0.80f || trailLen > 3.1f)) {
             return null
         }
 
@@ -168,20 +174,20 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
         }
         if (ideal.size < 2) {
             val p0 = ideal.first()
-            ideal.add(PointF(p0.x + unit * 0.1f, p0.y))
+            ideal.add(PointF(p0.x + unit * 0.12f, p0.y))
         }
 
         val idealLen = polylineLength(ideal) / unit
         if (idealLen < 0.35f) return null
 
-        // Quick arc-length ratio guard (reject wildly mismatched short/long words)
+        // Arc-length ratio guard
         val ratio = trailLen / idealLen
-        if (ratio < 0.42f || ratio > 2.35f) return null
-        val lenPenalty = abs(ln(ratio)) * 0.46f
+        if (ratio < 0.45f || ratio > 2.25f) return null
+        val lenPenalty = abs(ln(ratio)) * 0.50f
 
         val resampledIdeal = resample(ideal, SAMPLES)
 
-        // 1. Absolute location error across 24 resampled points
+        // 1. Absolute location error across 32 resampled points
         var locSum = 0f
         for (i in 0 until SAMPLES) {
             val a = resampled[i]
@@ -189,9 +195,9 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
             locSum += hypot(a.x - b.x, a.y - b.y) / unit
         }
         val locErr = locSum / SAMPLES
-        if (locErr > 1.75f) return null
+        if (locErr > 1.65f) return null
 
-        // 2. Centroid/scale-normalized shape error (catches slightly shifted/shrunk gestures!)
+        // 2. Centroid/aspect-preserving shape error
         val normIdeal = normalizeShape(resampledIdeal)
         var shapeSum = 0f
         for (i in 0 until SAMPLES) {
@@ -201,10 +207,11 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
         }
         val shapeErr = shapeSum / SAMPLES
 
-        // 3. Proportional arc-length window waypoint coverage (NEVER teleports on repeated letters!)
+        // 3. STRICT MONOTONIC ordered waypoint coverage (guarantees letters visited in exact order!)
         var accLen = 0f
         var wpSum = 0f
         var maxWpMiss = 0f
+        var prevBestIdx = 0
         for (k in ideal.indices) {
             val target = ideal[k]
             if (k > 0) {
@@ -212,36 +219,80 @@ class GlideEngine(private val predictionEngine: PredictionEngine) {
                 accLen += hypot(target.x - prev.x, target.y - prev.y) / unit
             }
             val expIdx = ((accLen / idealLen) * (SAMPLES - 1)).toInt().coerceIn(0, SAMPLES - 1)
-            val lo = (expIdx - WAYPOINT_WINDOW).coerceAtLeast(0)
+            val lo = max(prevBestIdx, (expIdx - WAYPOINT_WINDOW).coerceAtLeast(0))
             val hi = (expIdx + WAYPOINT_WINDOW).coerceAtMost(SAMPLES - 1)
             var bestDist = Float.MAX_VALUE
-            for (i in lo..hi) {
-                val d = hypot(resampled[i].x - target.x, resampled[i].y - target.y) / unit
-                if (d < bestDist) bestDist = d
+            var bestIdx = lo
+            if (lo <= hi) {
+                for (i in lo..hi) {
+                    val d = hypot(resampled[i].x - target.x, resampled[i].y - target.y) / unit
+                    if (d < bestDist) {
+                        bestDist = d
+                        bestIdx = i
+                    }
+                }
+            } else {
+                val i = lo.coerceIn(0, SAMPLES - 1)
+                bestDist = hypot(resampled[i].x - target.x, resampled[i].y - target.y) / unit
+                bestIdx = i
             }
-            if (bestDist > 2.15f) return null
+            if (bestDist > 1.95f) return null
+            prevBestIdx = bestIdx
             wpSum += bestDist
             if (bestDist > maxWpMiss) maxWpMiss = bestDist
         }
         val wpErr = wpSum / ideal.size
 
-        // 4. Combine multi-signal geometric error + English/Hinglish frequency & context priors
-        val freqBonus = (freq / 1000f) * 0.62f
-        val ctxBonus = if (isContextHit) 0.32f else 0f
+        // 4. Unit-tangent direction cosine error (catches exact horizontal/diagonal curves & reversals)
+        val idealDirs = unitDirections(resampledIdeal)
+        var dirSum = 0f
+        var dirCount = 0
+        for (i in trailDirs.indices) {
+            val td = trailDirs[i]
+            val id = idealDirs[i]
+            if ((td.x != 0f || td.y != 0f) && (id.x != 0f || id.y != 0f)) {
+                val dot = (td.x * id.x + td.y * id.y).coerceIn(-1f, 1f)
+                dirSum += (1f - dot)
+                dirCount++
+            }
+        }
+        val dirErr = if (dirCount > 0) dirSum / dirCount else 0f
 
-        val cost = locErr * 0.90f +
-            shapeErr * 0.58f +
-            wpErr * 0.85f +
-            maxWpMiss * 0.22f +
-            startDist * 0.68f +
-            endDist * 0.68f +
-            lenPenalty -
+        // 5. Quadratic frequency calibration so everyday English/Hinglish words cleanly beat obscure noise
+        val fn = (freq.coerceIn(0, 1000)) / 1000f
+        val freqBonus = fn * fn * 0.62f + fn * 0.24f
+        val ctxBonus = if (isContextHit) 0.28f else 0f
+        val shortLenBias = if (word.length == 2) 0.14f else 0f
+
+        val cost = locErr * 0.88f +
+            shapeErr * 0.56f +
+            wpErr * 0.92f +
+            maxWpMiss * 0.28f +
+            dirErr * 0.42f +
+            startDist * 0.92f +
+            endDist * 0.92f +
+            lenPenalty +
+            shortLenBias -
             freqBonus -
             ctxBonus -
             personalBonus
 
-        // Final confidence ceiling so pure random scribbles don't emit nonsense
-        return if (cost <= 2.95f) cost else null
+        return if (cost <= 2.90f) cost else null
+    }
+
+    private fun unitDirections(pts: List<PointF>): List<PointF> {
+        val out = ArrayList<PointF>(max(0, pts.size - 1))
+        for (i in 0 until pts.size - 1) {
+            val dx = pts[i + 1].x - pts[i].x
+            val dy = pts[i + 1].y - pts[i].y
+            val len = hypot(dx, dy)
+            if (len < 0.001f) {
+                out.add(PointF(0f, 0f))
+            } else {
+                out.add(PointF(dx / len, dy / len))
+            }
+        }
+        return out
     }
 
     private fun nearestKeys(

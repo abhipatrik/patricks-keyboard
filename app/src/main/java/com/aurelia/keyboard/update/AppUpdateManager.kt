@@ -52,6 +52,20 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 30,
+            versionName = "1.1.2",
+            title = "Smart Dialer & Email Mode, Accurate Glide & Minimal Studio",
+            highlights = listOf(
+                "Major Glide typing fix: full untruncated swipe path + strict monotonic waypoint & direction-cosine scoring for accurate words",
+                "Automatic neat dialer-style number/phone/decimal keypad in numeric fields",
+                "Automatic smart email recommendations (@, @gmail.com, .com & domain completion) in email fields",
+                "Suggestion strip stays completely blank on empty fields — shows one-tap clipboard paste chip when text was recently copied",
+                "Clean morphing 'Move cursor' overlay when holding spacebar (no special characters)",
+                "Home screen cleaned: removed Live Preview, test box, green status pill & subtitle; Enable/Select buttons show only when inactive",
+                "Scroll position preserved when returning from any settings sub-screen, copy icon added on clipboard entries, Popup Morph defaulted OFF, and clutter toggles hidden"
+            )
+        ),
+        ReleaseNote(
             versionCode = 29,
             versionName = "1.1.1",
             title = "Instant Popups, Slide Settings & In-Notification Updates",

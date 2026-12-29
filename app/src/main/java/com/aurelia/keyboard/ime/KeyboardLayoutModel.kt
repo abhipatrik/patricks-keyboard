@@ -17,8 +17,14 @@ enum class KeyKind {
 enum class KeyboardMode {
     ALPHA,
     SYMBOLS,
-    SYMBOLS_EXT
+    SYMBOLS_EXT,
+    NUMBER_PAD,
+    PHONE_PAD,
+    DECIMAL_PAD
 }
+
+fun KeyboardMode.isNumericPad(): Boolean =
+    this == KeyboardMode.NUMBER_PAD || this == KeyboardMode.PHONE_PAD || this == KeyboardMode.DECIMAL_PAD
 
 enum class ShiftState {
     OFF,
@@ -50,6 +56,60 @@ object KeyboardLayouts {
         revealHiddenOnShift: Boolean = false
     ): List<List<KeyModel>> {
         val rows = mutableListOf<List<KeyModel>>()
+
+        // Neat, clean dialer-style numeric / phone / decimal keypads
+        if (mode.isNumericPad()) {
+            val isPhone = mode == KeyboardMode.PHONE_PAD
+            val right1 = if (isPhone) KeyModel("pad_plus", "+", "+", KeyKind.SYMBOL, 0.86f, true)
+            else KeyModel("pad_minus", "-", "-", KeyKind.SYMBOL, 0.86f, true)
+            val right2 = if (isPhone) KeyModel("pad_star", "*", "*", KeyKind.SYMBOL, 0.86f, true)
+            else KeyModel("pad_comma", ",", ",", KeyKind.SYMBOL, 0.86f, true)
+            val right3 = if (isPhone) KeyModel("pad_hash", "#", "#", KeyKind.SYMBOL, 0.86f, true)
+            else KeyModel("backspace", "del", kind = KeyKind.BACKSPACE, weight = 0.86f, isModifier = true)
+
+            rows.add(
+                listOf(
+                    KeyModel("pad_1", "1", "1", KeyKind.NUMBER, 1f),
+                    KeyModel("pad_2", "2", "2", KeyKind.NUMBER, 1f),
+                    KeyModel("pad_3", "3", "3", KeyKind.NUMBER, 1f),
+                    right1
+                )
+            )
+            rows.add(
+                listOf(
+                    KeyModel("pad_4", "4", "4", KeyKind.NUMBER, 1f),
+                    KeyModel("pad_5", "5", "5", KeyKind.NUMBER, 1f),
+                    KeyModel("pad_6", "6", "6", KeyKind.NUMBER, 1f),
+                    right2
+                )
+            )
+            rows.add(
+                listOf(
+                    KeyModel("pad_7", "7", "7", KeyKind.NUMBER, 1f),
+                    KeyModel("pad_8", "8", "8", KeyKind.NUMBER, 1f),
+                    KeyModel("pad_9", "9", "9", KeyKind.NUMBER, 1f),
+                    right3
+                )
+            )
+            val row4 = if (isPhone) {
+                listOf(
+                    KeyModel("mode_alpha", "ABC", kind = KeyKind.MODE_SWITCH, weight = 1f, isModifier = true),
+                    KeyModel("pad_0", "0", "0", KeyKind.NUMBER, 1f),
+                    KeyModel("backspace", "del", kind = KeyKind.BACKSPACE, weight = 1f, isModifier = true),
+                    KeyModel("return", returnLabel, "\n", KeyKind.RETURN, 0.86f, true)
+                )
+            } else {
+                listOf(
+                    KeyModel("mode_alpha", "ABC", kind = KeyKind.MODE_SWITCH, weight = 1f, isModifier = true),
+                    KeyModel("pad_0", "0", "0", KeyKind.NUMBER, 1f),
+                    KeyModel("pad_dot", ".", ".", KeyKind.SYMBOL, 1f, true),
+                    KeyModel("return", returnLabel, "\n", KeyKind.RETURN, 0.86f, true)
+                )
+            }
+            rows.add(row4)
+            return rows
+        }
+
         val shiftActive = shiftState != ShiftState.OFF
 
         // Each bottom key is controlled INDEPENDENTLY, with optional reveal on Shift!
@@ -131,6 +191,8 @@ object KeyboardLayouts {
                 row3.add(KeyModel(id = "backspace", label = "del", kind = KeyKind.BACKSPACE, weight = 1.48f, isModifier = true))
                 rows.add(row3)
             }
+
+            else -> Unit
         }
 
         // Bottom row arranged to match reference image: [123] [emoji] [space] [return]

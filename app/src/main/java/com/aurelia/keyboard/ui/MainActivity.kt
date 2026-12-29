@@ -1,6 +1,8 @@
 package com.aurelia.keyboard.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -45,7 +47,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -81,25 +82,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.aurelia.keyboard.BuildConfig
+import com.aurelia.keyboard.R
 import com.aurelia.keyboard.data.AureliaPreferences
 import com.aurelia.keyboard.data.ClipboardRetention
 import com.aurelia.keyboard.data.HapticLevel
-import com.aurelia.keyboard.ime.AureliaKeyboardView
 import com.aurelia.keyboard.ime.TactileFeedbackEngine
 import com.aurelia.keyboard.theme.AureliaThemeSpec
 import com.aurelia.keyboard.theme.AureliaThemes
@@ -186,7 +185,6 @@ private fun PatricksKeyboardStudio(
 
     var enabled by remember { mutableStateOf(isKeyboardEnabled(context)) }
     var selected by remember { mutableStateOf(isKeyboardSelected(context)) }
-    var sandboxText by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(activeTheme.category) }
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var showUpdateDialog by remember { mutableStateOf(false) }
@@ -320,6 +318,8 @@ private fun PatricksKeyboardStudio(
     val mutedText by animateColorAsState(activeTheme.studioMuted.toComposeColor(), tween(260), label = "muted")
     val accent by animateColorAsState(activeTheme.accentStart.toComposeColor(), tween(260), label = "accent")
 
+    val homeScrollState = rememberScrollState()
+
     AnimatedContent(
         targetState = activeScreen,
         transitionSpec = {
@@ -341,198 +341,94 @@ private fun PatricksKeyboardStudio(
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .imePadding()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(homeScrollState)
                     .padding(bottom = 36.dp)
             ) {
-        // Editorial Header
+        // Minimal Header (Title only — no subtitle, no green-dot pill)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                Text(
-                    text = "Patrick's Keyboard",
-                    color = primaryText,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.2.sp
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${activeTheme.displayName} · Flat Minimal Studio",
-                    color = mutedText,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            val statusLabel = when {
-                selected -> "ACTIVE"
-                enabled -> "SELECT"
-                else -> "SETUP"
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(if (selected) accent.copy(alpha = 0.16f) else cardColor)
-                    .border(1.dp, if (selected) accent.copy(alpha = 0.45f) else cardBorder, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 11.dp, vertical = 5.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) Color(0xFF34D399) else accent)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = statusLabel,
-                        color = if (selected) primaryText else mutedText,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.2.sp
-                    )
-                }
-            }
-        }
-
-        // Onboarding Action Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (!enabled) accent else cardColor)
-                    .border(1.dp, if (enabled) cardBorder else Color.Transparent, RoundedCornerShape(14.dp))
-                    .clickable {
-                        context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-                    }
-                    .padding(vertical = 12.dp, horizontal = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (enabled) Icons.Rounded.Check else Icons.Rounded.Tune,
-                        contentDescription = null,
-                        tint = if (!enabled) activeTheme.accentText.toComposeColor() else accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (enabled) "1. Enabled" else "1. Enable",
-                        color = if (!enabled) activeTheme.accentText.toComposeColor() else primaryText,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (enabled && !selected) accent else cardColor)
-                    .border(1.dp, if (enabled && !selected) Color.Transparent else cardBorder, RoundedCornerShape(14.dp))
-                    .clickable {
-                        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                        imm?.showInputMethodPicker()
-                    }
-                    .padding(vertical = 12.dp, horizontal = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (selected) Icons.Rounded.Check else Icons.Rounded.Keyboard,
-                        contentDescription = null,
-                        tint = if (enabled && !selected) activeTheme.accentText.toComposeColor() else accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (selected) "2. Active" else "2. Select",
-                        color = if (enabled && !selected) activeTheme.accentText.toComposeColor() else primaryText,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(20.dp))
-
-        // Live Keyboard Preview
-        SectionLabel("LIVE PREVIEW", mutedText)
-        Spacer(Modifier.height(8.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    AureliaKeyboardView(ctx).apply {
-                        applyConfig(activeTheme, settings)
-                    }
-                },
-                update = { view ->
-                    view.applyConfig(activeTheme, settings)
-                },
-                modifier = Modifier.fillMaxWidth()
+            Text(
+                text = "Patrick's Keyboard",
+                color = primaryText,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.2.sp
             )
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        // Test Playground
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(cardColor)
-                .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 13.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (sandboxText.isEmpty()) {
+        // Onboarding Action Bar — visible ONLY when Patrick's Keyboard is NOT currently active/selected
+        if (!selected) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 22.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (!enabled) accent else cardColor)
+                        .border(1.dp, if (enabled) cardBorder else Color.Transparent, RoundedCornerShape(14.dp))
+                        .clickable {
+                            context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                        }
+                        .padding(vertical = 12.dp, horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (enabled) Icons.Rounded.Check else Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = if (!enabled) activeTheme.accentText.toComposeColor() else accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Tap here to test Patrick's Keyboard…",
-                            color = mutedText,
-                            fontSize = 13.5.sp
+                            text = if (enabled) "1. Enabled" else "1. Enable",
+                            color = if (!enabled) activeTheme.accentText.toComposeColor() else primaryText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
-                    BasicTextField(
-                        value = sandboxText,
-                        onValueChange = { sandboxText = it },
-                        textStyle = TextStyle(color = primaryText, fontSize = 14.sp),
-                        cursorBrush = SolidColor(accent),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (enabled) accent else cardColor)
+                        .border(1.dp, if (enabled) Color.Transparent else cardBorder, RoundedCornerShape(14.dp))
+                        .clickable {
+                            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                            imm?.showInputMethodPicker()
+                        }
+                        .padding(vertical = 12.dp, horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Keyboard,
+                            contentDescription = null,
+                            tint = if (enabled) activeTheme.accentText.toComposeColor() else accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "2. Select",
+                            color = if (enabled) activeTheme.accentText.toComposeColor() else primaryText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
         }
-
-        Spacer(Modifier.height(22.dp))
 
         SectionLabel("SETTINGS", mutedText)
         Spacer(Modifier.height(10.dp))
@@ -552,9 +448,9 @@ private fun PatricksKeyboardStudio(
             ) { activeScreen = SettingsScreen.APPEARANCE }
 
             val typingSummary = buildList {
-                if (settings.fastTypingAccuracy) add("Accuracy")
-                if (settings.enterInsertsNewLine) add("Enter = New Line")
+                if (settings.autoCorrectOnSpace) add("Auto-Correct")
                 if (settings.enableGlideTyping) add("Glide")
+                if (settings.showNumberRow) add("Number Row")
             }.ifEmpty { listOf("Standard typing") }.joinToString(" · ")
             SettingsNavRow(
                 icon = Icons.Rounded.Keyboard,
@@ -565,11 +461,9 @@ private fun PatricksKeyboardStudio(
             ) { activeScreen = SettingsScreen.TYPING }
 
             val cursorSummary = buildList {
-                if (settings.enableSpaceTrackpad && settings.spaceTrackpadAllDirections) add("2D Cursor")
-                else if (settings.enableSpaceTrackpad) add("1D Cursor")
-                if (settings.showKeyPopup && settings.popupMorphAnimation) add("Morph Popups")
-                else if (settings.showKeyPopup) add("Popups")
-            }.ifEmpty { listOf("Disabled") }.joinToString(" · ")
+                if (settings.showKeyPopup) add("Key popup")
+                if (settings.popupMorphAnimation) add("Morph animation")
+            }.ifEmpty { listOf("Off") }.joinToString(" · ")
             SettingsNavRow(
                 icon = Icons.Rounded.OpenWith,
                 title = "Cursor & Key Popups",
@@ -582,7 +476,7 @@ private fun PatricksKeyboardStudio(
                 icon = Icons.Rounded.Spellcheck,
                 title = "Suggestions & Strip",
                 subtitle = if (settings.showSuggestionStrip) {
-                    "${if (settings.smartPredictions) "Smart" else "Basic"} · ${settings.suggestionStripHeightDp.roundToInt()} dp height"
+                    "Visible · ${settings.suggestionStripHeightDp.roundToInt()} dp height"
                 } else "Strip hidden",
                 cardColor = cardColor, cardBorder = cardBorder,
                 primaryText = primaryText, mutedText = mutedText, accent = accent
@@ -799,14 +693,6 @@ private fun PatricksKeyboardStudio(
 
                     SettingsScreen.TYPING -> {
                         SubScreenCard(cardColor, cardBorder) {
-                            ToggleRow("Fast-Typing Accuracy Boost", "Edge hit-bias, chorded Shift & stricter glide guard", settings.fastTypingAccuracy, primaryText, mutedText, accent) {
-                                prefs.update { s -> s.copy(fastTypingAccuracy = it) }
-                            }
-                            RowDivider(cardBorder)
-                            ToggleRow("Enter Inserts New Line", "Smoothly moves cursor to next line (never hides keyboard on WhatsApp)", settings.enterInsertsNewLine, primaryText, mutedText, accent) {
-                                prefs.update { s -> s.copy(enterInsertsNewLine = it) }
-                            }
-                            RowDivider(cardBorder)
                             ToggleRow("Auto-Correct on Space", "Fix typos automatically (Backspace undoes)", settings.autoCorrectOnSpace, primaryText, mutedText, accent) {
                                 prefs.update { s -> s.copy(autoCorrectOnSpace = it) }
                             }
@@ -831,18 +717,6 @@ private fun PatricksKeyboardStudio(
 
                     SettingsScreen.CURSOR -> {
                         SubScreenCard(cardColor, cardBorder) {
-                            ToggleRow("Spacebar Trackpad Cursor", "Hold and slide on spacebar to move cursor", settings.enableSpaceTrackpad, primaryText, mutedText, accent) {
-                                prefs.update { s -> s.copy(enableSpaceTrackpad = it) }
-                            }
-                            RowDivider(cardBorder)
-                            ToggleRow("All-Direction 2D Cursor", "Move cursor UP, DOWN, LEFT & RIGHT on spacebar", settings.spaceTrackpadAllDirections, primaryText, mutedText, accent) {
-                                prefs.update { s -> s.copy(spaceTrackpadAllDirections = it) }
-                            }
-                            RowDivider(cardBorder)
-                            ToggleRow("Smooth Cursor Movement", "Precision selection stepping while sliding cursor", settings.smoothCursorMovement, primaryText, mutedText, accent) {
-                                prefs.update { s -> s.copy(smoothCursorMovement = it) }
-                            }
-                            RowDivider(cardBorder)
                             ToggleRow("Key Press Popup", "Floating unclipped bubble while holding keys", settings.showKeyPopup, primaryText, mutedText, accent) {
                                 prefs.update { s -> s.copy(showKeyPopup = it) }
                             }
@@ -855,10 +729,6 @@ private fun PatricksKeyboardStudio(
 
                     SettingsScreen.SUGGESTIONS -> {
                         SubScreenCard(cardColor, cardBorder) {
-                            ToggleRow("Smart Predictions", "Gboard-style trigram, bigram & Hinglish context learning", settings.smartPredictions, primaryText, mutedText, accent) {
-                                prefs.update { s -> s.copy(smartPredictions = it) }
-                            }
-                            RowDivider(cardBorder)
                             ToggleRow("Show Suggestion Strip", "Display top prediction bar above keys", settings.showSuggestionStrip, primaryText, mutedText, accent) {
                                 prefs.update { s -> s.copy(showSuggestionStrip = it) }
                             }
@@ -1107,8 +977,26 @@ private fun PatricksKeyboardStudio(
                                                 fontSize = 12.sp,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                                modifier = Modifier.weight(1f).padding(end = 6.dp)
                                             )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                        cm?.setPrimaryClip(ClipData.newPlainText("clip", clip.text))
+                                                        tactile.perform(hostView, TactileFeedbackEngine.EventKind.TICK, settings.hapticLevel, settings.keySoundEnabled, settings.keySoundVolume)
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(id = R.drawable.ic_copy),
+                                                    contentDescription = "Copy",
+                                                    tint = accent,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
                                             Text(
                                                 text = if (clip.pinned) "★" else "☆",
                                                 color = if (clip.pinned) accent else mutedText,
@@ -1118,7 +1006,7 @@ private fun PatricksKeyboardStudio(
                                                         prefs.togglePinClip(clip.text)
                                                         clipboardItems = prefs.getClipboardItems()
                                                     }
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    .padding(horizontal = 5.dp, vertical = 2.dp)
                                             )
                                             Text(
                                                 text = "×",

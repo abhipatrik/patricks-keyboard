@@ -104,9 +104,10 @@ class AureliaKeyboardView(context: Context) : View(context) {
     private var trackpadAccumulatorY = 0f
     private var trackpadFade = 0f
 
-    // Glide typing trail
+    // Glide typing trail: keep decode points 100% intact until finger lifts (never pruned by onDraw!)
     private data class TrailPoint(val x: Float, val y: Float, val timeMs: Long)
-    private val glideTrail = mutableListOf<TrailPoint>()
+    private val glideRibbon = mutableListOf<TrailPoint>()
+    private val glideDecodePoints = mutableListOf<PointF>()
     private var isGliding = false
 
     private val handler = Handler(Looper.getMainLooper())
@@ -217,8 +218,12 @@ class AureliaKeyboardView(context: Context) : View(context) {
 
     fun setMode(newMode: KeyboardMode) {
         if (this.mode != newMode) {
+            val wasNum = this.mode.isNumericPad()
             this.mode = newMode
             rebuildLayout()
+            if (wasNum != newMode.isNumericPad()) {
+                requestLayout()
+            }
             invalidate()
         }
     }
@@ -249,11 +254,16 @@ class AureliaKeyboardView(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val baseRowHeight = dp(39.0f) * settings.keyHeightScale
-        val rowCount = if (settings.showNumberRow && mode == KeyboardMode.ALPHA) 5 else 4
-        val topPad = dp(4.5f)
-        val bottomPad = dp(4.5f)
-        val rowGap = dp(5.5f)
+        val isNum = mode.isNumericPad()
+        val baseRowHeight = if (isNum) {
+            dp(43.5f) * settings.keyHeightScale.coerceIn(0.86f, 1.12f)
+        } else {
+            dp(39.0f) * settings.keyHeightScale
+        }
+        val rowCount = if (!isNum && settings.showNumberRow && mode == KeyboardMode.ALPHA) 5 else 4
+        val topPad = if (isNum) dp(7.0f) else dp(4.5f)
+        val bottomPad = if (isNum) dp(7.0f) else dp(4.5f)
+        val rowGap = if (isNum) dp(6.5f) else dp(5.5f)
         val desiredHeight = (topPad + bottomPad + rowCount * baseRowHeight + (rowCount - 1) * rowGap).toInt()
         setMeasuredDimension(width, desiredHeight)
     }
@@ -265,19 +275,22 @@ class AureliaKeyboardView(context: Context) : View(context) {
 
     private fun computeBounds(totalWidth: Float, totalHeight: Float) {
         if (rows.isEmpty() || totalWidth <= 0f || totalHeight <= 0f) return
-        keyCenters.clear()
+        val isNum = mode.isNumericPad()
+        if (!isNum) keyCenters.clear()
 
-        val sidePad = dp(4.0f)
-        val topPad = dp(4.5f)
-        val bottomPad = dp(4.5f)
-        val rowGap = dp(5.5f)
-        val hGap = dp(4.5f)
+        val sidePad = if (isNum) dp(8.0f) else dp(4.0f)
+        val topPad = if (isNum) dp(7.0f) else dp(4.5f)
+        val bottomPad = if (isNum) dp(7.0f) else dp(4.5f)
+        val rowGap = if (isNum) dp(6.5f) else dp(5.5f)
+        val hGap = if (isNum) dp(6.5f) else dp(4.5f)
         val innerW = totalWidth - sidePad * 2f
         val innerH = totalHeight - topPad - bottomPad
         val rowCount = rows.size
         val rowH = (innerH - (rowCount - 1) * rowGap) / rowCount
 
-        keyUnitWidth = innerW / 10f
+        if (!isNum) {
+            keyUnitWidth = innerW / 10f
+        }
 
         rows.forEachIndexed { rIdx, row ->
             val y = topPad + rIdx * (rowH + rowGap)
@@ -347,23 +360,30 @@ class AureliaKeyboardView(context: Context) : View(context) {
             }
         }
 
-        // 3. Spacebar trackpad overlay
+        // 3. Spacebar cursor morph overlay — clean "Move cursor" label with zero special symbols!
         if (trackpadFade > 0.02f) {
-            val alpha = (trackpadFade * 215).toInt().coerceIn(0, 225)
-            trackpadOverlayPaint.color = (theme.trackpadOverlay and 0x00FFFFFF) or (alpha shl 24)
+            val eased = trackpadFade * trackpadFade * (3f - 2f * trackpadFade)
+            val scrimAlpha = (eased * 228f).toInt().coerceIn(0, 232)
+            trackpadOverlayPaint.color = (theme.trackpadOverlay and 0x00FFFFFF) or (scrimAlpha shl 24)
             canvas.drawRect(0f, 0f, w, h, trackpadOverlayPaint)
 
-            modTextPaint.color = (theme.stripTextPrimary and 0x00FFFFFF) or ((trackpadFade * 240).toInt() shl 24)
-            modTextPaint.textSize = dp(13.5f)
-            val label = if (settings.spaceTrackpadAllDirections) "‹  ⌃ ⌄  ›   2D Cursor" else "‹   Precision Cursor   ›"
-            canvas.drawText(label, w * 0.5f, h * 0.52f, modTextPaint)
+            val scale = 0.92f + 0.08f * eased
+            canvas.save()
+            canvas.scale(scale, scale, w * 0.5f, h * 0.5f)
+            modTextPaint.color = (theme.stripTextPrimary and 0x00FFFFFF) or ((eased * 245f).toInt().coerceIn(0, 255) shl 24)
+            modTextPaint.textSize = dp(15.5f)
+            modTextPaint.letterSpacing = 0.02f
+            val fm = modTextPaint.fontMetrics
+            canvas.drawText("Move cursor", w * 0.5f, h * 0.5f - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
+            modTextPaint.letterSpacing = 0f
+            canvas.restore()
         }
 
-        // 4. Glide typing ribbon
-        if (glideTrail.isNotEmpty()) {
+        // 4. Glide typing ribbon (visual only — never touches glideDecodePoints!)
+        if (glideRibbon.isNotEmpty()) {
             val cutoff = now - 360L
-            glideTrail.removeAll { it.timeMs < cutoff }
-            if (glideTrail.size >= 2) {
+            glideRibbon.removeAll { it.timeMs < cutoff }
+            if (glideRibbon.size >= 2) {
                 drawGlideRibbon(canvas, now)
                 needsNextFrame = true
             }
@@ -387,7 +407,8 @@ class AureliaKeyboardView(context: Context) : View(context) {
 
     private fun drawKeycap(canvas: Canvas, key: KeyModel, press: Float, baseRadius: Float) {
         val r = tempRect
-        val inset = dp(0.85f) * press
+        val isNumPad = mode.isNumericPad()
+        val inset = dp(if (isNumPad) 1.15f else 0.85f) * press
         r.set(
             key.drawRect.left + inset,
             key.drawRect.top + inset * 0.55f,
@@ -408,8 +429,8 @@ class AureliaKeyboardView(context: Context) : View(context) {
         keyFillPaint.color = fillColor
         canvas.drawRoundRect(r, radius, radius, keyFillPaint)
 
-        val glyphAlpha = if (isTrackpadActive && key.kind != KeyKind.SPACE) {
-            ((1f - trackpadFade * 0.85f) * 255).toInt().coerceIn(30, 255)
+        val glyphAlpha = if (trackpadFade > 0.02f) {
+            ((1f - trackpadFade * 0.96f) * 255).toInt().coerceIn(0, 255)
         } else {
             255
         }
@@ -421,27 +442,32 @@ class AureliaKeyboardView(context: Context) : View(context) {
             KeyKind.BACKSPACE -> drawBackspaceIcon(canvas, cx, cy, glyphAlpha)
             KeyKind.EMOJI -> drawEmojiIcon(canvas, cx, cy, glyphAlpha)
             KeyKind.SPACE -> {
-                modTextPaint.textSize = dp(11.6f)
-                modTextPaint.letterSpacing = 0.04f
-                modTextPaint.color = (theme.keyHintText and 0x00FFFFFF) or ((if (isTrackpadActive) 235 else 175) shl 24)
-                val fm = modTextPaint.fontMetrics
-                canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
-                modTextPaint.letterSpacing = 0f
+                if (trackpadFade < 0.15f) {
+                    val spaceA = (((1f - trackpadFade / 0.15f).coerceIn(0f, 1f)) * 175).toInt()
+                    modTextPaint.textSize = dp(11.6f)
+                    modTextPaint.letterSpacing = 0.04f
+                    modTextPaint.color = (theme.keyHintText and 0x00FFFFFF) or (spaceA shl 24)
+                    val fm = modTextPaint.fontMetrics
+                    canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
+                    modTextPaint.letterSpacing = 0f
+                }
             }
             KeyKind.RETURN -> drawReturnIcon(canvas, cx, cy, glyphAlpha)
             KeyKind.MODE_SWITCH -> {
-                modTextPaint.textSize = dp(12.6f)
+                modTextPaint.textSize = dp(if (isNumPad) 13.5f else 12.6f)
                 modTextPaint.color = (theme.modText and 0x00FFFFFF) or (glyphAlpha shl 24)
                 val fm = modTextPaint.fontMetrics
                 canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
             }
             else -> {
                 val baseTextSize = when {
+                    isNumPad && key.kind == KeyKind.NUMBER -> 23.0f
+                    isNumPad && key.kind == KeyKind.SYMBOL -> 20.5f
                     key.kind == KeyKind.LETTER && shiftState == ShiftState.OFF -> 20.0f
                     key.kind == KeyKind.LETTER -> 18.4f
                     else -> 17.6f
                 }
-                glyphPaint.textSize = min(dp(baseTextSize), r.height() * 0.58f)
+                glyphPaint.textSize = min(dp(baseTextSize), r.height() * 0.60f)
                 glyphPaint.color = (theme.keyText and 0x00FFFFFF) or (glyphAlpha shl 24)
                 val fm = glyphPaint.fontMetrics
                 val verticalNudge = if (key.kind == KeyKind.LETTER && shiftState == ShiftState.OFF) dp(-0.6f) else 0f
@@ -536,10 +562,10 @@ class AureliaKeyboardView(context: Context) : View(context) {
     }
 
     private fun drawGlideRibbon(canvas: Canvas, now: Long) {
-        val count = glideTrail.size
+        val count = glideRibbon.size
         for (i in 1 until count) {
-            val prev = glideTrail[i - 1]
-            val curr = glideTrail[i]
+            val prev = glideRibbon[i - 1]
+            val curr = glideRibbon[i]
             val life = (1f - (now - curr.timeMs).toFloat() / 360f).coerceIn(0f, 1f)
             val progress = i.toFloat() / count
             val widthPx = dp(2.0f + progress * 6.0f) * life
@@ -551,7 +577,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
     }
 
     private fun isPopupEligible(key: KeyModel): Boolean =
-        key.kind == KeyKind.LETTER || key.kind == KeyKind.SYMBOL || key.kind == KeyKind.NUMBER
+        !mode.isNumericPad() && (key.kind == KeyKind.LETTER || key.kind == KeyKind.SYMBOL || key.kind == KeyKind.NUMBER)
 
     private inner class KeyPopupBubbleView(context: Context) : View(context) {
         var label: String = ""
@@ -857,9 +883,11 @@ class AureliaKeyboardView(context: Context) : View(context) {
                         }
                     }
                     else -> {
-                        if (settings.enableGlideTyping && key.kind == KeyKind.LETTER) {
-                            glideTrail.clear()
-                            glideTrail.add(TrailPoint(x, y, SystemClock.uptimeMillis()))
+                        if (mode == KeyboardMode.ALPHA && settings.enableGlideTyping && key.kind == KeyKind.LETTER) {
+                            glideRibbon.clear()
+                            glideDecodePoints.clear()
+                            glideRibbon.add(TrailPoint(x, y, SystemClock.uptimeMillis()))
+                            glideDecodePoints.add(PointF(x, y))
                         }
                     }
                 }
@@ -876,7 +904,8 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 handler.removeCallbacks(emojiLongPressRunnable)
                 handler.removeCallbacks(popupDismissRunnable)
                 isGliding = false
-                glideTrail.clear()
+                glideRibbon.clear()
+                glideDecodePoints.clear()
 
                 val holdingShift = pointerKeys.values.any { it.kind == KeyKind.SHIFT }
                 val toFlush = pointerKeys.entries
@@ -925,7 +954,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     trackpadLastX = x
                     trackpadLastY = y
                     trackpadAccumulator += dx
-                    val stepX = dp(10.5f)
+                    val stepX = dp(9.5f)
                     val stepsX = (trackpadAccumulator / stepX).toInt()
                     if (stepsX != 0) {
                         trackpadAccumulator -= stepsX * stepX
@@ -934,7 +963,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     }
                     if (settings.spaceTrackpadAllDirections) {
                         trackpadAccumulatorY += dy
-                        val stepY = dp(22f)
+                        val stepY = dp(20f)
                         val stepsY = (trackpadAccumulatorY / stepY).toInt()
                         if (stepsY != 0) {
                             trackpadAccumulatorY -= stepsY * stepY
@@ -967,20 +996,28 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     return true
                 }
 
-                // Smart Glide Guard: stricter threshold when Fast-Typing Accuracy Boost is ON
-                val glideThreshold = if (settings.fastTypingAccuracy) dp(42f) else dp(34f)
-                if (settings.enableGlideTyping &&
+                // Smart Glide tracking: ALWAYS buffer full untruncated decode path from the very first pixel!
+                val glideThreshold = if (settings.fastTypingAccuracy) dp(34f) else dp(28f)
+                if (mode == KeyboardMode.ALPHA &&
+                    settings.enableGlideTyping &&
                     event.pointerCount == 1 &&
                     activeKey.kind == KeyKind.LETTER &&
                     !committedPointers.contains(primaryPointerId)
                 ) {
+                    val nowMs = SystemClock.uptimeMillis()
+                    for (h in 0 until event.historySize) {
+                        val hx = event.getHistoricalX(pIdx, h)
+                        val hy = event.getHistoricalY(pIdx, h)
+                        glideDecodePoints.add(PointF(hx, hy))
+                        if (isGliding) {
+                            glideRibbon.add(TrailPoint(hx, hy, event.getHistoricalEventTime(h)))
+                        }
+                    }
+                    glideDecodePoints.add(PointF(x, y))
+
                     val dist = hypot(x - downX, y - downY)
                     if (isGliding) {
-                        val nowMs = SystemClock.uptimeMillis()
-                        for (h in 0 until event.historySize) {
-                            glideTrail.add(TrailPoint(event.getHistoricalX(pIdx, h), event.getHistoricalY(pIdx, h), event.getHistoricalEventTime(h)))
-                        }
-                        glideTrail.add(TrailPoint(x, y, nowMs))
+                        glideRibbon.add(TrailPoint(x, y, nowMs))
                         invalidate()
                         return true
                     } else if (dist > glideThreshold) {
@@ -988,11 +1025,10 @@ class AureliaKeyboardView(context: Context) : View(context) {
                         if (over != null && over.kind == KeyKind.LETTER && over.id != activeKey.id) {
                             isGliding = true
                             dismissPopupImmediate()
-                            val nowMs = SystemClock.uptimeMillis()
-                            for (h in 0 until event.historySize) {
-                                glideTrail.add(TrailPoint(event.getHistoricalX(pIdx, h), event.getHistoricalY(pIdx, h), event.getHistoricalEventTime(h)))
+                            val ribbonSeed = glideDecodePoints.takeLast(8)
+                            for (pt in ribbonSeed) {
+                                glideRibbon.add(TrailPoint(pt.x, pt.y, nowMs))
                             }
-                            glideTrail.add(TrailPoint(x, y, nowMs))
                             invalidate()
                             return true
                         }
@@ -1046,10 +1082,13 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     when {
                         wasTrackpad -> Unit
-                        wasGliding && glideTrail.size >= 2 -> {
-                            glideTrail.add(TrailPoint(event.x, event.y, SystemClock.uptimeMillis()))
-                            val pts = glideTrail.map { PointF(it.x, it.y) }
-                            listener?.onGlideWord(pts, keyCenters.toMap(), keyUnitWidth)
+                        wasGliding && glideDecodePoints.size >= 2 -> {
+                            glideDecodePoints.add(PointF(event.x, event.y))
+                            glideRibbon.add(TrailPoint(event.x, event.y, SystemClock.uptimeMillis()))
+                            if (keyCenters.isEmpty() && width > 0 && height > 0) {
+                                computeBounds(width.toFloat(), height.toFloat())
+                            }
+                            listener?.onGlideWord(glideDecodePoints.toList(), keyCenters.toMap(), keyUnitWidth)
                         }
                         else -> {
                             for ((pid, k) in pointerKeys.entries) {
@@ -1068,6 +1107,8 @@ class AureliaKeyboardView(context: Context) : View(context) {
                         }
                     }
                 }
+
+                glideDecodePoints.clear()
 
                 pointerKeys.clear()
                 committedPointers.clear()
@@ -1138,12 +1179,12 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 }
             }
             KeyKind.MODE_SWITCH -> {
-                mode = when (key.id) {
+                val nextMode = when (key.id) {
                     "mode_sym" -> KeyboardMode.SYMBOLS
                     "mode_ext" -> KeyboardMode.SYMBOLS_EXT
                     else -> KeyboardMode.ALPHA
                 }
-                rebuildLayout()
+                setMode(nextMode)
             }
         }
     }
@@ -1198,6 +1239,8 @@ class AureliaKeyboardView(context: Context) : View(context) {
             committedPointers.clear()
             isTrackpadActive = false
             isGliding = false
+            glideDecodePoints.clear()
+            glideRibbon.clear()
             dismissPopupImmediate()
         }
     }

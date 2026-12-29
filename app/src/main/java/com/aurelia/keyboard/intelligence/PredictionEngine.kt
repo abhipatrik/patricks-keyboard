@@ -390,7 +390,8 @@ class PredictionEngine(context: Context? = null) {
             trigrams[trigramKey]?.let { combined.addAll(it) }
             bigrams[prev]?.let { combined.addAll(it) }
             val unique = combined.distinct()
-            val list = if (unique.isNotEmpty()) unique.take(3) else listOf("I", "The", "How")
+            if (unique.isEmpty()) return emptyList()
+            val list = unique.take(3)
             return when {
                 list.size >= 3 -> listOf(list[1], list[0], list[2])
                 else -> list.take(3)

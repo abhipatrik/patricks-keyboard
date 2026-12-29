@@ -1,6 +1,6 @@
 {
-  "versionCode": 29,
-  "versionName": "1.1.1",
+  "versionCode": 30,
+  "versionName": "1.1.2",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Key popups now snap instantaneously to every pressed key during fast typing with a crisp in-place morph pulse\n• Background JobScheduler checks automatically even when the app is closed (every 15m + 2m while typing)\n• Update notification shows ONLY the Update button (zero What's New) — tapping it downloads directly in the notification bar with live progress and shows an Install button when done\n• What's New now appears only inside the app and shows only the current version inside the new Updates page\n• All 8 settings categories now open as smooth slide-in sub-screens with a top Back button\n• Disabled app backup (allowBackup=false) for stronger keyboard & clipboard privacy"
+  "changelog": "• Major Glide typing fix: full untruncated swipe path + strict monotonic waypoint & direction-cosine scoring for accurate words\n• Automatic neat dialer-style number/phone/decimal keypad in numeric fields\n• Automatic smart email recommendations (@, @gmail.com, .com & domain completion) in email fields\n• Suggestion strip stays completely blank on empty fields — shows one-tap clipboard paste chip when text was recently copied\n• Clean morphing 'Move cursor' overlay when holding spacebar (no special characters)\n• Home screen cleaned: removed Live Preview, test box, green status pill & subtitle; Enable/Select buttons show only when inactive\n• Scroll position preserved when returning from any settings sub-screen, copy icon added on clipboard entries, Popup Morph defaulted OFF, and clutter toggles hidden"
 }

@@ -1,7 +1,9 @@
 package com.aurelia.keyboard.ime
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
@@ -11,6 +13,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.text.InputType
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -24,6 +27,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -50,11 +54,11 @@ import kotlinx.coroutines.launch
 
 /**
  * Patrick's Keyboard InputMethodService:
- * - Pure clean Gboard-style suggestion strip (ONLY suggestions, zero extra toolbar buttons)
- * - Toggleable suggestion strip visibility (hide/unhide)
+ * - Pure clean Gboard-style suggestion strip (blank when empty, one-tap clipboard paste chip when recently copied)
+ * - Automatic dialer-style number/phone keypad & smart email (@, @gmail.com, .com) suggestions
  * - Full trigram/bigram prediction + auto-correct on Space
  * - Material You / System Adaptive theme support
- * - Smooth glide typing, spacebar trackpad cursor, and hide-until-Shift bottom symbols
+ * - Smooth glide typing, 2D spacebar trackpad cursor, and hide-until-Shift bottom symbols
  */
 class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.Listener {
 
@@ -69,13 +73,22 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private var emojiOpen: Boolean = false
     private var clipboardOpen: Boolean = false
     private var activeEmojiCategory = 0
-    private var currentSuggestions: List<String> = listOf("The", "I", "How")
+    private var currentSuggestions: List<String> = emptyList()
+    private var activePasteChipText: String? = null
+    private var isEmailField: Boolean = false
+    private var isNumericField: Boolean = false
+    private var isNoAutoCapField: Boolean = false
+    private var recentClipText: String? = null
+    private var recentClipTimestampMs: Long = 0L
+    private var consumedClipText: String? = null
 
     private var clipboardManager: ClipboardManager? = null
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
-        captureCurrentClipboard()
+        captureCurrentClipboard(isFreshCopyEvent = true)
         if (clipboardOpen) {
             renderEmojiHost()
+        } else {
+            updateSuggestions()
         }
     }
 
@@ -103,17 +116,42 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private fun currentTopCornerRadiusPx(): Int =
         if (isWhatsAppHost()) 0 else dp(24f)
 
-    private fun captureCurrentClipboard() {
+    private fun captureCurrentClipboard(isFreshCopyEvent: Boolean = false) {
         if (!settings.clipboardEnabled) return
         try {
             val clip = clipboardManager?.primaryClip ?: return
             if (clip.itemCount <= 0) return
-            val text = clip.getItemAt(0)?.coerceToText(this)?.toString() ?: return
+            val text = clip.getItemAt(0)?.coerceToText(this)?.toString()?.trim() ?: return
             if (text.isNotBlank()) {
+                val isNew = text != recentClipText
                 prefs.saveClipboardClip(text)
+                if (isFreshCopyEvent || isNew) {
+                    val clipDescTs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        clip.description?.timestamp ?: 0L
+                    } else {
+                        0L
+                    }
+                    recentClipText = text
+                    recentClipTimestampMs = when {
+                        isFreshCopyEvent -> System.currentTimeMillis()
+                        clipDescTs > 0L -> clipDescTs
+                        else -> System.currentTimeMillis()
+                    }
+                    if (isFreshCopyEvent || text != consumedClipText) {
+                        consumedClipText = null
+                    }
+                }
             }
         } catch (_: Throwable) {
         }
+    }
+
+    private fun getFreshPasteClip(): String? {
+        if (!settings.clipboardEnabled) return null
+        val text = recentClipText ?: return null
+        if (text.isBlank() || text == consumedClipText) return null
+        val ageMs = System.currentTimeMillis() - recentClipTimestampMs
+        return if (ageMs <= 15 * 60_000L) text else null
     }
 
     private fun maybeCheckUpdateInBackground(force: Boolean = false) {
@@ -283,6 +321,31 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         renderEmojiHost()
         maybeCheckUpdateInBackground()
 
+        val inputType = info?.inputType ?: 0
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        val isDecimal = (inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL) != 0
+
+        val targetMode = when (inputClass) {
+            InputType.TYPE_CLASS_PHONE -> KeyboardMode.PHONE_PAD
+            InputType.TYPE_CLASS_DATETIME -> KeyboardMode.NUMBER_PAD
+            InputType.TYPE_CLASS_NUMBER -> if (isDecimal) KeyboardMode.DECIMAL_PAD else KeyboardMode.NUMBER_PAD
+            else -> KeyboardMode.ALPHA
+        }
+        isNumericField = targetMode.isNumericPad()
+        isEmailField = inputClass == InputType.TYPE_CLASS_TEXT && (
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+            )
+        isNoAutoCapField = isNumericField || isEmailField || (
+            inputClass == InputType.TYPE_CLASS_TEXT && (
+                variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_URI
+                )
+            )
+
         currentActionId = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
         val returnLabel = when (currentActionId) {
             EditorInfo.IME_ACTION_SEND -> "send"
@@ -293,10 +356,26 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             else -> "return"
         }
         keyboardView?.setReturnLabel(returnLabel)
-        keyboardView?.setMode(KeyboardMode.ALPHA)
-        applyAutoCapIfNeeded()
+        keyboardView?.setMode(targetMode)
+        if (isNoAutoCapField) {
+            keyboardView?.setShiftState(ShiftState.OFF)
+        } else {
+            applyAutoCapIfNeeded()
+        }
         refreshVisuals()
         rootContainer?.let { ViewCompat.requestApplyInsets(it) }
+        updateSuggestions()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         updateSuggestions()
     }
 
@@ -397,7 +476,61 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         val primarySp = (14.5f + (stripHeightDp - 34f) * 0.14f).coerceIn(11f, 17.5f)
         val secondarySp = (primarySp - 1.0f).coerceAtLeast(10.5f)
 
+        val pasteText = activePasteChipText
+        if (!pasteText.isNullOrBlank()) {
+            // Sleek Gboard-style one-tap paste chip centered inside the clean suggestion strip
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), dp(4f), dp(14f), dp(4f))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(16f).toFloat()
+                    setColor(theme.stripPillBg)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    dp((stripHeightDp - 6f).coerceIn(20f, 38f))
+                ).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                setOnClickListener {
+                    currentInputConnection?.commitText(pasteText, 1)
+                    consumedClipText = pasteText
+                    activePasteChipText = null
+                    keyboardView?.let { v ->
+                        tactile.perform(v, TactileFeedbackEngine.EventKind.SUGGESTION, settings.hapticLevel, settings.keySoundEnabled, settings.keySoundVolume)
+                    }
+                    updateSuggestions()
+                }
+            }
+            val icon = ImageView(this).apply {
+                setImageResource(R.drawable.ic_copy)
+                imageTintList = ColorStateList.valueOf(theme.accentStart)
+                layoutParams = LinearLayout.LayoutParams(dp(14f), dp(14f)).apply {
+                    rightMargin = dp(7f)
+                }
+            }
+            val label = TextView(this).apply {
+                text = pasteText.replace('\n', ' ')
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                maxWidth = dp(240f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, (primarySp - 1.0f).coerceIn(11f, 15.5f))
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(theme.stripTextPrimary)
+            }
+            chip.addView(icon)
+            chip.addView(label)
+
+            strip.gravity = Gravity.CENTER
+            strip.addView(chip)
+            return
+        }
+
+        strip.gravity = Gravity.CENTER_VERTICAL
         val items = currentSuggestions.take(3)
+        if (items.isEmpty()) return // Pure blank strip when text box is blank!
+
         items.forEachIndexed { idx, word ->
             if (idx > 0) {
                 strip.addView(View(this).apply {
@@ -422,7 +555,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                     setMargins(dp(4f), 0, dp(4f), 0)
                 }
                 setOnClickListener {
-                    commitSuggestion(word)
+                    if (isEmailField) commitEmailSuggestion(word) else commitSuggestion(word)
                 }
             }
             strip.addView(tv)
@@ -575,6 +708,22 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                         setPadding(0, dp(2f), 0, 0)
                     })
                     card.addView(textCol)
+
+                    // Copy icon ONLY (no text) on the right side
+                    card.addView(ImageView(this).apply {
+                        setImageResource(R.drawable.ic_copy)
+                        imageTintList = ColorStateList.valueOf(theme.accentStart)
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        contentDescription = "Copy"
+                        layoutParams = LinearLayout.LayoutParams(dp(30f), dp(30f))
+                        setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
+                        setOnClickListener {
+                            clipboardManager?.setPrimaryClip(ClipData.newPlainText("clip", item.text))
+                            keyboardView?.let { v ->
+                                tactile.perform(v, TactileFeedbackEngine.EventKind.TICK, settings.hapticLevel, settings.keySoundEnabled, settings.keySoundVolume)
+                            }
+                        }
+                    })
 
                     // Pin / Unpin button
                     card.addView(TextView(this).apply {
@@ -749,7 +898,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             val priorTokens = before.dropLast(finished.length).trimEnd().split(Regex("\\s+")).filter { it.isNotEmpty() }
             val prevWord = priorTokens.lastOrNull() ?: ""
             val prev2Word = if (priorTokens.size >= 2) priorTokens[priorTokens.size - 2] else ""
-            if (settings.autoCorrectOnSpace && finished.isNotEmpty()) {
+            if (!isNoAutoCapField && settings.autoCorrectOnSpace && finished.isNotEmpty()) {
                 val fixed = predictor.autoCorrectionFor(
                     word = finished,
                     personal = prefs.getPersonalWords(),
@@ -840,7 +989,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         lastAutoOriginal = null
         lastAutoCorrected = null
 
-        if (settings.enterInsertsNewLine) {
+        if (settings.enterInsertsNewLine && !isNumericField && !isEmailField) {
             // Smooth newline everywhere (WhatsApp, chat apps, notes) — never hides keyboard!
             ic.commitText("\n", 1)
             applyAutoCapIfNeeded()
@@ -946,6 +1095,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         if (keyboardView?.getShiftState() == ShiftState.ONCE) {
             keyboardView?.setShiftState(ShiftState.OFF)
         }
+        activePasteChipText = null
         currentSuggestions = when (matches.size) {
             3 -> listOf(matches[1], matches[0], matches[2])
             else -> matches
@@ -976,6 +1126,12 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     private fun applyAutoCapIfNeeded() {
+        if (isNoAutoCapField) {
+            if (keyboardView?.getShiftState() != ShiftState.LOCKED) {
+                keyboardView?.setShiftState(ShiftState.OFF)
+            }
+            return
+        }
         if (!settings.autoCapitalize) return
         if (keyboardView?.getShiftState() == ShiftState.LOCKED) return
         val before = currentInputConnection?.getTextBeforeCursor(32, 0)?.toString() ?: ""
@@ -985,16 +1141,93 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         keyboardView?.setShiftState(if (shouldCap) ShiftState.ONCE else ShiftState.OFF)
     }
 
+    private fun buildEmailSuggestions(before: String): List<String> {
+        val token = before.substringAfterLast(' ').substringAfterLast('\n').trim()
+        val atIdx = token.indexOf('@')
+        if (atIdx < 0) {
+            return listOf("@", "@gmail.com", ".com")
+        }
+        val domainPart = token.substring(atIdx + 1).lowercase()
+        val domains = listOf(
+            "gmail.com", "yahoo.com", "outlook.com",
+            "icloud.com", "hotmail.com", "proton.me",
+            "rediffmail.com", "live.com", "zoho.com"
+        )
+        if (domainPart.isEmpty()) {
+            return listOf("gmail.com", "yahoo.com", "outlook.com")
+        }
+        val matches = domains.filter { it.startsWith(domainPart) && it != domainPart }
+        if (matches.isNotEmpty()) {
+            return matches.take(3)
+        }
+        if (!domainPart.contains('.')) {
+            return listOf(".com", ".in", ".co.in")
+        }
+        return emptyList()
+    }
+
+    private fun commitEmailSuggestion(item: String) {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(80, 0)?.toString() ?: ""
+        val token = before.substringAfterLast(' ').substringAfterLast('\n')
+        val atIdx = token.indexOf('@')
+        when {
+            atIdx >= 0 && !item.startsWith("@") && !item.startsWith(".") -> {
+                val partialDomainLen = token.length - atIdx - 1
+                if (partialDomainLen > 0) {
+                    ic.deleteSurroundingText(partialDomainLen, 0)
+                }
+                ic.commitText(item, 1)
+            }
+            else -> ic.commitText(item, 1)
+        }
+        keyboardView?.let { v ->
+            tactile.perform(v, TactileFeedbackEngine.EventKind.SUGGESTION, settings.hapticLevel, settings.keySoundEnabled, settings.keySoundVolume)
+        }
+        updateSuggestions()
+    }
+
     private fun updateSuggestions() {
-        if (!settings.smartPredictions) {
-            val before = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString() ?: ""
-            val cur = extractCurrentWord(before)
-            currentSuggestions = if (cur.isNotEmpty()) listOf(cur) else emptyList()
+        val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString() ?: ""
+        val freshClip = getFreshPasteClip()
+
+        // 1. Numeric / Phone / Decimal keypad: blank strip, or one-tap paste chip if blank & recently copied
+        if (isNumericField) {
+            activePasteChipText = if (before.isBlank()) freshClip else null
+            currentSuggestions = emptyList()
             renderSuggestionStrip()
             return
         }
-        val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString() ?: ""
+
+        // 2. Email fields: offer one-tap email paste if copied, otherwise smart @ / @gmail.com / .com helpers
+        if (isEmailField) {
+            if (before.isBlank() && freshClip != null && freshClip.contains('@') && !freshClip.contains(' ')) {
+                activePasteChipText = freshClip
+                currentSuggestions = emptyList()
+            } else {
+                activePasteChipText = null
+                currentSuggestions = buildEmailSuggestions(before)
+            }
+            renderSuggestionStrip()
+            return
+        }
+
+        // 3. Blank text box: show ONLY one-tap clipboard paste chip if recently copied, else completely BLANK strip!
+        if (before.isBlank()) {
+            activePasteChipText = freshClip
+            currentSuggestions = emptyList()
+            renderSuggestionStrip()
+            return
+        }
+
+        activePasteChipText = null
         val currentWord = extractCurrentWord(before)
+        if (!settings.smartPredictions) {
+            currentSuggestions = if (currentWord.isNotEmpty()) listOf(currentWord) else emptyList()
+            renderSuggestionStrip()
+            return
+        }
+
         val priorTokens = before.dropLast(currentWord.length).trimEnd().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val previousWord = priorTokens.lastOrNull() ?: ""
         val twoWordsBack = if (priorTokens.size >= 2) priorTokens[priorTokens.size - 2] else ""

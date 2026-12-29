@@ -27,6 +27,7 @@ data class AureliaSettings(
     val keySoundVolume: Float = 0.85f,
     val showNumberRow: Boolean = false,
     val showSuggestionStrip: Boolean = true,
+    val suggestionStripHeightDp: Float = 34f,
     // Independent bottom-row symbol key controls (matches reference: 123 · emoji · space · return)
     val showCommaKey: Boolean = false,
     val showEmojiKey: Boolean = true,
@@ -83,6 +84,7 @@ class AureliaPreferences(context: Context) {
             .putFloat(KEY_SOUND_VOLUME, next.keySoundVolume.coerceIn(0.05f, 1.0f))
             .putBoolean(KEY_NUMBER_ROW, next.showNumberRow)
             .putBoolean(KEY_SHOW_STRIP, next.showSuggestionStrip)
+            .putFloat(KEY_STRIP_HEIGHT, next.suggestionStripHeightDp.coerceIn(22f, 56f))
             .putBoolean(KEY_SHOW_COMMA, next.showCommaKey)
             .putBoolean(KEY_SHOW_EMOJI, next.showEmojiKey)
             .putBoolean(KEY_SHOW_PERIOD, next.showPeriodKey)
@@ -182,6 +184,7 @@ class AureliaPreferences(context: Context) {
             keySoundVolume = prefs.getFloat(KEY_SOUND_VOLUME, 0.85f).coerceIn(0.05f, 1.0f),
             showNumberRow = prefs.getBoolean(KEY_NUMBER_ROW, false),
             showSuggestionStrip = prefs.getBoolean(KEY_SHOW_STRIP, true),
+            suggestionStripHeightDp = prefs.getFloat(KEY_STRIP_HEIGHT, 34f).coerceIn(22f, 56f),
             showCommaKey = prefs.getBoolean(KEY_SHOW_COMMA, false),
             showEmojiKey = prefs.getBoolean(KEY_SHOW_EMOJI, true),
             showPeriodKey = prefs.getBoolean(KEY_SHOW_PERIOD, false),
@@ -207,6 +210,7 @@ class AureliaPreferences(context: Context) {
         private const val KEY_SOUND_VOLUME = "key_sound_volume"
         private const val KEY_NUMBER_ROW = "show_number_row"
         private const val KEY_SHOW_STRIP = "show_suggestion_strip"
+        private const val KEY_STRIP_HEIGHT = "suggestion_strip_height_dp"
         private const val KEY_SHOW_COMMA = "show_comma_key"
         private const val KEY_SHOW_EMOJI = "show_emoji_key"
         private const val KEY_SHOW_PERIOD = "show_period_key"

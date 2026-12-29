@@ -654,6 +654,40 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
             ToggleRow("Show Suggestion Strip", "Toggle top Gboard-style word bar", settings.showSuggestionStrip, primaryText, mutedText, accent) {
                 prefs.update { s -> s.copy(showSuggestionStrip = it) }
             }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 10.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        text = "Suggestion Strip Height",
+                        color = if (settings.showSuggestionStrip) primaryText else mutedText,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = if (settings.showSuggestionStrip) "${settings.suggestionStripHeightDp.roundToInt()} dp" else "Hidden",
+                        color = if (settings.showSuggestionStrip) accent else mutedText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Slider(
+                    value = settings.suggestionStripHeightDp,
+                    onValueChange = { v -> prefs.update { it.copy(suggestionStripHeightDp = v) } },
+                    enabled = settings.showSuggestionStrip,
+                    valueRange = 22f..56f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accent,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = cardBorder,
+                        disabledThumbColor = mutedText.copy(alpha = 0.5f),
+                        disabledActiveTrackColor = mutedText.copy(alpha = 0.35f)
+                    )
+                )
+            }
             RowDivider(cardBorder)
             ToggleRow("Auto-Correct on Space", "Automatically fix typos (Backspace undoes)", settings.autoCorrectOnSpace, primaryText, mutedText, accent) {
                 prefs.update { s -> s.copy(autoCorrectOnSpace = it) }

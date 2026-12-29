@@ -52,6 +52,16 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 22,
+            versionName = "1.0.21",
+            title = "Adjustable Suggestion Strip Height",
+            highlights = listOf(
+                "Added Suggestion Strip Height slider (22–56 dp) right under Show Suggestion Strip",
+                "Suggestion text & dividers scale smoothly across compact and tall strip sizes",
+                "Updates live on the open keyboard with zero restart"
+            )
+        ),
+        ReleaseNote(
             versionCode = 21,
             versionName = "1.0.20",
             title = "Optical Glass Dial & Haptics Revert",

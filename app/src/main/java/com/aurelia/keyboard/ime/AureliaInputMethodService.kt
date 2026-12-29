@@ -117,9 +117,10 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(34f)
+                dp(settings.suggestionStripHeightDp)
             )
-            setPadding(dp(6f), dp(1.5f), dp(6f), dp(1.5f))
+            val vPad = if (settings.suggestionStripHeightDp < 28f) dp(0.5f) else dp(1.5f)
+            setPadding(dp(6f), vPad, dp(6f), vPad)
         }
         stripContainer = strip
         root.addView(strip)
@@ -256,6 +257,14 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         rootContainer?.invalidateOutline()
         stripContainer?.apply {
             setBackgroundColor(theme.stripBg)
+            val desiredHeight = dp(settings.suggestionStripHeightDp)
+            val lp = layoutParams
+            if (lp != null && lp.height != desiredHeight) {
+                lp.height = desiredHeight
+                layoutParams = lp
+            }
+            val vPad = if (settings.suggestionStripHeightDp < 28f) dp(0.5f) else dp(1.5f)
+            setPadding(dp(6f), vPad, dp(6f), vPad)
             visibility = if (settings.showSuggestionStrip) View.VISIBLE else View.GONE
         }
         keyboardView?.applyConfig(theme, settings)
@@ -271,12 +280,17 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         strip.visibility = if (settings.showSuggestionStrip) View.VISIBLE else View.GONE
         if (!settings.showSuggestionStrip) return
 
+        val stripHeightDp = settings.suggestionStripHeightDp
+        val dividerHeightPx = dp((stripHeightDp * 0.52f).coerceIn(10f, 22f))
+        val primarySp = (14.5f + (stripHeightDp - 34f) * 0.14f).coerceIn(11f, 17.5f)
+        val secondarySp = (primarySp - 1.0f).coerceAtLeast(10.5f)
+
         val items = currentSuggestions.take(3)
         items.forEachIndexed { idx, word ->
             if (idx > 0) {
                 strip.addView(View(this).apply {
                     setBackgroundColor(theme.stripDivider)
-                    layoutParams = LinearLayout.LayoutParams(dp(1f), dp(18f))
+                    layoutParams = LinearLayout.LayoutParams(dp(1f), dividerHeightPx)
                 })
             }
             val isCenterPrimary = idx == 1 || items.size == 1
@@ -285,7 +299,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isCenterPrimary) 14.5f else 13.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isCenterPrimary) primarySp else secondarySp)
                 typeface = Typeface.create(
                     if (isCenterPrimary) "sans-serif-medium" else "sans-serif",
                     Typeface.NORMAL

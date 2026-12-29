@@ -1,6 +1,6 @@
 {
-  "versionCode": 21,
-  "versionName": "1.0.20",
+  "versionCode": 22,
+  "versionName": "1.0.21",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Redesigned Key Sound Volume slider as an optical liquid-glass ruler dial with prism edge refraction & glowing gold needle\n• Tap left/right to nudge ±5% or drag smoothly with live audio preview\n• Reverted Haptic engine and Off / Light / iPhone / Strong preset row back to v1.0.18"
+  "changelog": "• Added Suggestion Strip Height slider (22–56 dp) right under Show Suggestion Strip\n• Suggestion text & dividers scale smoothly across compact and tall strip sizes\n• Updates live on the open keyboard with zero restart"
 }

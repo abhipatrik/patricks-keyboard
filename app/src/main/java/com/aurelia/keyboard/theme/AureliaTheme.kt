@@ -201,7 +201,7 @@ object AureliaThemes {
 
     // --- MINIMAL & LIGHT ---
     val ALABASTER_PEARL = flatTheme(
-        id = "alabaster_pearl", name = "Alabaster Pearl", subtitle = "Clean iOS light",
+        id = "alabaster_pearl", name = "Alabaster Pearl", subtitle = "Clean porcelain light",
         category = ThemeCategory.MINIMAL, isLight = true,
         tray = 0xFFECEDF1, key = 0xFFFFFFFF, keyPress = 0xFFDCDFE7, mod = 0xFFD5D8E0, modPress = 0xFFC5C9D4,
         text = 0xFF14161B, hint = 0xFF68707E, accent = 0xFF0A66FF, accentText = 0xFFFFFFFF, glideEnd = 0xFF60A5FA,

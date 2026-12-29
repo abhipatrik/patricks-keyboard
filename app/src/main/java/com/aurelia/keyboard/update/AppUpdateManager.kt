@@ -47,10 +47,22 @@ sealed class UpdateState {
  */
 object AppUpdateManager {
 
+    private const val VERSION_API_URL =
+        "https://api.github.com/repos/abhipatrik/patricks-keyboard/contents/version.json"
     private const val VERSION_JSON_URL =
         "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/main/version.json"
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
+        ReleaseNote(
+            versionCode = 31,
+            versionName = "1.1.3",
+            title = "Key Sound Cleanup & Zero-Cache Update Checks",
+            highlights = listOf(
+                "Clean 'Key Sound' naming and original wording across every screen and label",
+                "Zero-cache update check via GitHub Contents API (automatic raw fallback) to eliminate the ~5-minute CDN delay",
+                "Added repository push workflow (.github/workflows/push-update.yml) ready for instant push notifications once Firebase is linked"
+            )
+        ),
         ReleaseNote(
             versionCode = 30,
             versionName = "1.1.2",
@@ -88,7 +100,7 @@ object AppUpdateManager {
                 "Enter key now inserts a clean new line everywhere (WhatsApp won't hide keyboard on Enter!) — toggleable in settings",
                 "2D Spacebar Trackpad cursor moves UP, DOWN, LEFT & RIGHT smoothly",
                 "Inbuilt Clipboard Manager (long-press Emoji or Clips tab) with Pin, Delete, Clear & auto-delete timer (15m–7d / Never)",
-                "Smarter Gboard-style predictions: on-device user trigram learning, stronger context ranking & Hinglish sentence boost",
+                "Smarter predictions: on-device user trigram learning, stronger context ranking & Hinglish sentence boost",
                 "All settings smartly reorganized into 7 sleek collapsible sub-settings categories"
             )
         ),
@@ -157,7 +169,7 @@ object AppUpdateManager {
             highlights = listOf(
                 "Redesigned Key Sound Volume slider as an optical liquid-glass ruler dial with prism edge refraction & glowing gold needle",
                 "Tap left/right to nudge ±5% or drag smoothly with live audio preview",
-                "Reverted Haptic engine and Off / Light / iPhone / Strong preset row back to v1.0.18"
+                "Reverted Haptic engine and Off / Light / Crisp / Strong preset row back to v1.0.18"
             )
         ),
         ReleaseNote(
@@ -167,7 +179,7 @@ object AppUpdateManager {
             highlights = listOf(
                 "Added smooth Haptic Strength slider (5%–100%) with live vibration preview",
                 "Uses continuous LRA primitive scaling on Android 11+ & amplitude control on Android 8+",
-                "Preset chips (Off / Light / iPhone / Strong) automatically match tuned strengths"
+                "Preset chips (Off / Light / Crisp / Strong) automatically match tuned strengths"
             )
         ),
         ReleaseNote(
@@ -178,16 +190,16 @@ object AppUpdateManager {
                 "Shows an automatic 'What's New' popup right after updating to a new version",
                 "Keeps full changelog visible during download & install in the update popup",
                 "Added a dedicated 'History' release notes viewer inside APP UPDATES",
-                "Added Key Sound Volume slider (5%–100%) with live iOS 10 preview tap"
+                "Added Key Sound Volume slider (5%–100%) with live preview tap"
             )
         ),
         ReleaseNote(
             versionCode = 18,
             versionName = "1.0.17",
-            title = "5-Layer Gboard Engine & 935K Dictionary",
+            title = "5-Layer Smart Engine & 935K Dictionary",
             highlights = listOf(
                 "5-Layer prediction engine with adaptive on-device user bigram learning",
-                "30,053 real Google Web + Hinglish bigrams & 323 mined trigrams",
+                "30,053 real Web + Hinglish bigrams & 323 mined trigrams",
                 "Phonetic, consonant-skeleton, repeat-char, split-space & 2-error spatial typo recovery",
                 "Expanded offline lexicon to 935,717 real words (586K English + 354K Hinglish)"
             )
@@ -260,22 +272,41 @@ object AppUpdateManager {
             ?: RECENT_RELEASE_NOTES.first()
     }
 
-    suspend fun checkForUpdate(): UpdateState = withContext(Dispatchers.IO) {
+    private fun fetchVersionJson(urlStr: String, acceptRawApi: Boolean): String? {
         var conn: HttpURLConnection? = null
-        try {
-            val url = URL("$VERSION_JSON_URL?t=${System.currentTimeMillis()}")
+        return try {
+            val url = URL("$urlStr?t=${System.currentTimeMillis()}")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 10_000
+                connectTimeout = 9_000
+                readTimeout = 9_000
                 useCaches = false
-                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Cache-Control", "no-cache, no-store")
+                setRequestProperty("Pragma", "no-cache")
+                if (acceptRawApi) {
+                    setRequestProperty("Accept", "application/vnd.github.raw+json")
+                    setRequestProperty("User-Agent", "PatricksKeyboard-Updater")
+                }
             }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                return@withContext UpdateState.Error("Server returned HTTP $code")
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                null
             }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    suspend fun checkForUpdate(): UpdateState = withContext(Dispatchers.IO) {
+        try {
+            // Try GitHub Contents API first (near-instant, bypasses ~5m raw CDN cache), fallback to raw
+            val body = fetchVersionJson(VERSION_API_URL, acceptRawApi = true)
+                ?: fetchVersionJson(VERSION_JSON_URL, acceptRawApi = false)
+                ?: return@withContext UpdateState.Error("Unable to reach update server")
+
             val json = JSONObject(body)
             val remoteCode = json.getInt("versionCode")
             val remoteName = json.getString("versionName")
@@ -296,8 +327,6 @@ object AppUpdateManager {
             }
         } catch (e: Exception) {
             UpdateState.Error(e.localizedMessage ?: "Unable to check for updates")
-        } finally {
-            conn?.disconnect()
         }
     }
 

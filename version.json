@@ -1,6 +1,6 @@
 {
-  "versionCode": 30,
-  "versionName": "1.1.2",
+  "versionCode": 31,
+  "versionName": "1.1.3",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Major Glide typing fix: full untruncated swipe path + strict monotonic waypoint & direction-cosine scoring for accurate words\n• Automatic neat dialer-style number/phone/decimal keypad in numeric fields\n• Automatic smart email recommendations (@, @gmail.com, .com & domain completion) in email fields\n• Suggestion strip stays completely blank on empty fields — shows one-tap clipboard paste chip when text was recently copied\n• Clean morphing 'Move cursor' overlay when holding spacebar (no special characters)\n• Home screen cleaned: removed Live Preview, test box, green status pill & subtitle; Enable/Select buttons show only when inactive\n• Scroll position preserved when returning from any settings sub-screen, copy icon added on clipboard entries, Popup Morph defaulted OFF, and clutter toggles hidden"
+  "changelog": "• Clean 'Key Sound' naming and original wording across every screen and label\n• Zero-cache update check via GitHub Contents API (automatic raw fallback) to eliminate the ~5-minute CDN delay\n• Added repository push workflow (.github/workflows/push-update.yml) ready for instant push notifications once Firebase is linked"
 }

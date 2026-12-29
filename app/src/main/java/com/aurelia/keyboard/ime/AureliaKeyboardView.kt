@@ -296,7 +296,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
             val y = topPad + rIdx * (rowH + rowGap)
             val totalWeight = row.sumOf { it.weight.toDouble() }.toFloat()
 
-            // Authentic iOS home-row inset ONLY for the 9-letter row (asdfghjkl),
+            // Balanced home-row inset ONLY for the 9-letter row (asdfghjkl),
             // NOT shift+zxcvbnm+backspace (which also has row.size == 9)
             val extraRowInset = if (mode == KeyboardMode.ALPHA && row.size == 9 && row.all { it.kind == KeyKind.LETTER }) {
                 innerW * 0.048f

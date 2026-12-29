@@ -11,7 +11,7 @@ import org.json.JSONObject
 enum class HapticLevel(val id: String, val label: String) {
     OFF("off", "Off"),
     DELICATE("delicate", "Light"),
-    CRISP("crisp", "iPhone"),
+    CRISP("crisp", "Crisp"),
     TACTILE("tactile", "Strong");
 
     companion object {
@@ -45,7 +45,7 @@ data class AureliaSettings(
     val cornerRadiusDp: Float = 9.5f,
     val bottomOffsetDp: Float = 0f,
     val hapticLevel: HapticLevel = HapticLevel.CRISP,
-    val keySoundEnabled: Boolean = true, // Single authentic iPhone Tock sound
+    val keySoundEnabled: Boolean = true, // Crisp tactile key sound
     val keySoundVolume: Float = 0.85f,
     val showNumberRow: Boolean = false,
     val showSuggestionStrip: Boolean = true,

@@ -9,13 +9,13 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Multi-Layer Gboard-Style Offline Prediction & Typo-Recovery Engine:
+ * Multi-Layer Smart Offline Prediction & Typo-Recovery Engine:
  * - Layer 1: Adaptive User Habit Memory (personal words + on-device learned user bigrams)
- * - Layer 2: Massive Context N-gram Engine (trigrams.txt + 8,500-key / 30,053-transition Google & Hinglish bigrams)
+ * - Layer 2: Massive Context N-gram Engine (trigrams.txt + 8,500-key / 30,053-transition Web & Hinglish bigrams)
  * - Layer 3: Multi-Error Typo Recovery (QuickFixes, repeat-char collapse, missing-space split,
  *            phonetic English/Hinglish normalization, consonant skeleton index, 2-error spatial Damerau-Levenshtein)
  * - Layer 4: Two-Tier Dictionary (48K instant core + 935,717-word packed binary dict_full.pak in ~14MB compact RAM)
- * - Layer 5: Unified Score Fusion -> exact 3-slot Gboard strip [left/verbatim, CENTER PRIMARY, right alternate]
+ * - Layer 5: Unified Score Fusion -> exact 3-slot smart strip [left/verbatim, CENTER PRIMARY, right alternate]
  */
 class PredictionEngine(context: Context? = null) {
 
@@ -412,7 +412,7 @@ class PredictionEngine(context: Context? = null) {
         val userTriSet = userTrigramNext.toSet()
         val userBiSet = userBigramNext.toSet()
 
-        // === Layer 3a: Direct Gboard-style contraction / shorthand fix ===
+        // === Layer 3a: Direct smart contraction / shorthand fix ===
         if (quickFix != null && !quickFix.equals(raw, ignoreCase = false)) {
             val alt = findPrefixCandidates(lower, personal, limit = 4)
                 .sortedByDescending { e ->

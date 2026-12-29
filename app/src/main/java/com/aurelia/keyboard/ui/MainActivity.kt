@@ -498,7 +498,7 @@ private fun PatricksKeyboardStudio(
             SettingsNavRow(
                 icon = Icons.Rounded.GraphicEq,
                 title = "Sound & Haptics",
-                subtitle = "${if (settings.keySoundEnabled) "iOS 10 ${(settings.keySoundVolume * 100).roundToInt()}%" else "Sound off"} · Haptic: ${settings.hapticLevel.label}",
+                subtitle = "${if (settings.keySoundEnabled) "Key Sound ${(settings.keySoundVolume * 100).roundToInt()}%" else "Sound off"} · Haptic: ${settings.hapticLevel.label}",
                 cardColor = cardColor, cardBorder = cardBorder,
                 primaryText = primaryText, mutedText = mutedText, accent = accent
             ) { activeScreen = SettingsScreen.SOUND }
@@ -788,8 +788,8 @@ private fun PatricksKeyboardStudio(
                     SettingsScreen.SOUND -> {
                         SubScreenCard(cardColor, cardBorder) {
                             ToggleRow(
-                                title = "iOS 10 Key Sound",
-                                subtitle = "Real iPhone sounds (standard, space, delete, return)",
+                                title = "Key Sound",
+                                subtitle = "Crisp tactile sounds (standard, space, delete, return)",
                                 checked = settings.keySoundEnabled,
                                 primaryColor = primaryText,
                                 mutedColor = mutedText,
@@ -837,7 +837,7 @@ private fun PatricksKeyboardStudio(
                             }
                             RowDivider(cardBorder)
                             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                Text("Haptic Feedback (Taptic Feel)", color = primaryText, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                                Text("Haptic Feedback", color = primaryText, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(10.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     HapticLevel.entries.forEach { level ->

@@ -1,0 +1,68 @@
+name: Push Instant Update Notification (FCM)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "version.json"
+  workflow_dispatch:
+
+jobs:
+  send-fcm-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Send FCM HTTP v1 topic push
+        env:
+          FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FCM_SERVICE_ACCOUNT" ]; then
+            echo "FCM_SERVICE_ACCOUNT secret not configured yet — skipping instant push."
+            exit 0
+          fi
+          pip install --quiet google-auth requests
+          python3 - <<'PY'
+          import json, os, requests
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import Request
+
+          sa_info = json.loads(os.environ["FCM_SERVICE_ACCOUNT"])
+          project_id = sa_info["project_id"]
+          creds = service_account.Credentials.from_service_account_info(
+              sa_info,
+              scopes=["https://www.googleapis.com/auth/firebase.messaging"]
+          )
+          creds.refresh(Request())
+
+          with open("version.json", "r", encoding="utf-8") as f:
+              meta = json.load(f)
+
+          payload = {
+              "message": {
+                  "topic": "patricks_keyboard_updates",
+                  "android": {
+                      "priority": "HIGH",
+                      "ttl": "86400s"
+                  },
+                  "data": {
+                      "type": "update",
+                      "versionCode": str(meta["versionCode"]),
+                      "versionName": str(meta["versionName"]),
+                      "apkUrl": str(meta["apkUrl"])
+                  }
+              }
+          }
+
+          resp = requests.post(
+              f"https://fcm.googleapis.com/v1/projects/{project_id}/messages:send",
+              headers={
+                  "Authorization": f"Bearer {creds.token}",
+                  "Content-Type": "application/json; charset=UTF-8"
+              },
+              json=payload,
+              timeout=15
+          )
+          print("FCM status:", resp.status_code, resp.text)
+          resp.raise_for_status()
+          PY

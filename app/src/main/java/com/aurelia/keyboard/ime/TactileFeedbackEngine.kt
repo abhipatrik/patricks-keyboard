@@ -13,8 +13,8 @@ import com.aurelia.keyboard.R
 import com.aurelia.keyboard.data.HapticLevel
 
 /**
- * Plays the real bundled iOS 10 Keyboard Sounds (res/raw/ios_keypress_*.ogg)
- * via ultra-low-latency SoundPool paired with crisp LRA/Taptic haptic impulses.
+ * Plays the bundled crisp tactile keyboard sounds (res/raw/keypress_*.ogg)
+ * via ultra-low-latency SoundPool paired with tuned LRA haptic impulses.
  */
 class TactileFeedbackEngine(context: Context) {
 
@@ -47,10 +47,10 @@ class TactileFeedbackEngine(context: Context) {
                 loadedIds.add(sampleId)
             }
         }
-        val stdId = soundPool.load(context, R.raw.ios_keypress_standard, 1)
-        val delId = soundPool.load(context, R.raw.ios_keypress_delete, 1)
-        val spcId = soundPool.load(context, R.raw.ios_keypress_spacebar, 1)
-        val retId = soundPool.load(context, R.raw.ios_keypress_return, 1)
+        val stdId = soundPool.load(context, R.raw.keypress_standard, 1)
+        val delId = soundPool.load(context, R.raw.keypress_delete, 1)
+        val spcId = soundPool.load(context, R.raw.keypress_spacebar, 1)
+        val retId = soundPool.load(context, R.raw.keypress_return, 1)
 
         soundIds[EventKind.KEY] = stdId
         soundIds[EventKind.BACKSPACE] = delId
@@ -69,11 +69,11 @@ class TactileFeedbackEngine(context: Context) {
     ) {
         triggerHaptic(view, kind, hapticLevel)
         if (soundEnabled && kind != EventKind.TICK) {
-            playIosSound(kind, soundVolume)
+            playKeySound(kind, soundVolume)
         }
     }
 
-    private fun playIosSound(kind: EventKind, soundVolume: Float) {
+    private fun playKeySound(kind: EventKind, soundVolume: Float) {
         val sid = soundIds[kind] ?: return
         if (sid == 0 || sid !in loadedIds) return
         val base = when (kind) {

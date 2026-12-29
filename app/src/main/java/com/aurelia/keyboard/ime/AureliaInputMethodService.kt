@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Patrick's Keyboard InputMethodService:
- * - Pure clean Gboard-style suggestion strip (blank when empty, one-tap clipboard paste chip when recently copied)
+ * - Pure clean suggestion strip (blank when empty, one-tap clipboard paste chip when recently copied)
  * - Automatic dialer-style number/phone keypad & smart email (@, @gmail.com, .com) suggestions
  * - Full trigram/bigram prediction + auto-correct on Space
  * - Material You / System Adaptive theme support
@@ -478,7 +478,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
         val pasteText = activePasteChipText
         if (!pasteText.isNullOrBlank()) {
-            // Sleek Gboard-style one-tap paste chip centered inside the clean suggestion strip
+            // Sleek one-tap paste chip centered inside the clean suggestion strip
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -941,7 +941,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         lastCommittedSpaceFromSuggestion = false
         lastGlideCommitted = null
 
-        // Gboard-style Undo Auto-Correct on immediate Backspace!
+        // Smart Undo Auto-Correct on immediate Backspace!
         val orig = lastAutoOriginal
         val corr = lastAutoCorrected
         if (orig != null && corr != null) {

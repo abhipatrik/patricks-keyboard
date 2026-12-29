@@ -1,6 +1,6 @@
 {
-  "versionCode": 32,
-  "versionName": "1.1.4",
-  "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Silky-smooth luxury keyboard open & close glide animation with custom quintic-out deceleration curve\n• Synchronized staggered micro-lift entrance on key grid and suggestion strip (zero jank at 60/120Hz)\n• RAM-cached personal words, bigrams, trigrams & clipboard history — eliminates per-keystroke disk and JSON parsing\n• Smart suggestion & strip deduplication skips duplicate prediction work and unnecessary view rebuilds\n• Battery-aware networking: offline guard + 10-minute typing check throttle + requires-battery-not-low background job\n• Optimized GPU DisplayList rendering & lighter audio mixer footprint with zero changes to features or visual feel"
+  "versionCode": 33,
+  "versionName": "1.1.5",
+  "apkUrl": "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v1.1.5/PatricksKeyboard.apk",
+  "changelog": "• Fixed old-version loop: every release now downloads from an immutable version-tagged URL (zero stale CDN cache)\n• Added strict APK versionCode verification before install so an older version can never be installed by mistake\n• Fixed notification panel 'Update' button: starts downloading immediately using expedited execution & explicit PendingIntent\n• Opening the app no longer resets an active or completed notification download"
 }

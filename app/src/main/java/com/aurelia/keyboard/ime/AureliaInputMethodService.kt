@@ -36,6 +36,9 @@ import com.aurelia.keyboard.intelligence.GlideEngine
 import com.aurelia.keyboard.intelligence.PredictionEngine
 import com.aurelia.keyboard.theme.AureliaThemeSpec
 import com.aurelia.keyboard.theme.AureliaThemes
+import com.aurelia.keyboard.update.AppUpdateManager
+import com.aurelia.keyboard.update.UpdateNotificationHelper
+import com.aurelia.keyboard.update.UpdateState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,9 +79,39 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private var lastAutoOriginal: String? = null
     private var lastAutoCorrected: String? = null
     private var lastGlideCommitted: String? = null
+    private var currentHostPackage: String = ""
+    private var isCheckingUpdateInBg = false
 
     private val dp: (Float) -> Int = { value ->
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
+    }
+
+    private fun isWhatsAppHost(): Boolean =
+        currentHostPackage == "com.whatsapp" || currentHostPackage == "com.whatsapp.w4b"
+
+    private fun currentTopCornerRadiusPx(): Int =
+        if (isWhatsAppHost()) 0 else dp(24f)
+
+    private fun maybeCheckUpdateInBackground(force: Boolean = false) {
+        if (isCheckingUpdateInBg) return
+        val now = System.currentTimeMillis()
+        val last = prefs.getLastUpdateCheckMs()
+        if (!force && now - last < 15 * 60 * 1000L) return
+        isCheckingUpdateInBg = true
+        prefs.setLastUpdateCheckMs(now)
+        scope.launch(Dispatchers.IO) {
+            try {
+                when (val result = AppUpdateManager.checkForUpdate()) {
+                    is UpdateState.Available ->
+                        UpdateNotificationHelper.showPersistentUpdateNotification(this@AureliaInputMethodService, result.info)
+                    is UpdateState.UpToDate ->
+                        UpdateNotificationHelper.clearUpdateNotification(this@AureliaInputMethodService)
+                    else -> Unit
+                }
+            } finally {
+                isCheckingUpdateInBg = false
+            }
+        }
     }
 
     override fun onCreate() {
@@ -98,6 +131,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                 refreshVisuals()
             }
         }
+        maybeCheckUpdateInBackground(force = true)
     }
 
     override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {
@@ -119,9 +153,13 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             )
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
-                    val r = dp(24f)
-                    // Extend bottom by +r so ONLY top-left and top-right corners are clipped round
-                    outline.setRoundRect(view.paddingLeft, 0, view.width - view.paddingRight, view.height + r, r.toFloat())
+                    val r = currentTopCornerRadiusPx()
+                    if (r > 0) {
+                        // Extend bottom by +r so ONLY top-left and top-right corners are clipped round
+                        outline.setRoundRect(view.paddingLeft, 0, view.width - view.paddingRight, view.height + r, r.toFloat())
+                    } else {
+                        outline.setRect(view.paddingLeft, 0, view.width - view.paddingRight, view.height)
+                    }
                 }
             }
             clipToOutline = true
@@ -204,11 +242,13 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        currentHostPackage = info?.packageName.orEmpty()
         theme = AureliaThemes.resolve(settings.themeId, this)
         emojiOpen = false
         lastAutoOriginal = null
         lastAutoCorrected = null
         renderEmojiHost()
+        maybeCheckUpdateInBackground()
 
         currentActionId = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
         val returnLabel = when (currentActionId) {
@@ -287,7 +327,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     private fun refreshVisuals() {
-        val topRad = dp(24f).toFloat()
+        val topRad = currentTopCornerRadiusPx().toFloat()
         rootContainer?.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(theme.trayTop)

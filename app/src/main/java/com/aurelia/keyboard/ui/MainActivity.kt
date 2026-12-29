@@ -1,13 +1,17 @@
 package com.aurelia.keyboard.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -84,19 +88,34 @@ import com.aurelia.keyboard.theme.AureliaThemes
 import com.aurelia.keyboard.theme.ThemeCategory
 import com.aurelia.keyboard.update.AppUpdateManager
 import com.aurelia.keyboard.update.UpdateInfo
+import com.aurelia.keyboard.update.UpdateNotificationHelper
 import com.aurelia.keyboard.update.UpdateState
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
+    private val autoUpdateTrigger = MutableStateFlow(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (intent?.getBooleanExtra(UpdateNotificationHelper.EXTRA_AUTO_UPDATE, false) == true) {
+            autoUpdateTrigger.value += 1
+        }
         val prefs = AureliaPreferences.getInstance(this)
         setContent {
             MaterialTheme {
-                PatricksKeyboardStudio(prefs = prefs)
+                PatricksKeyboardStudio(prefs = prefs, autoUpdateTrigger = autoUpdateTrigger)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(UpdateNotificationHelper.EXTRA_AUTO_UPDATE, false)) {
+            autoUpdateTrigger.value += 1
         }
     }
 }
@@ -114,7 +133,10 @@ private fun isKeyboardSelected(context: Context): Boolean {
 }
 
 @Composable
-private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
+private fun PatricksKeyboardStudio(
+    prefs: AureliaPreferences,
+    autoUpdateTrigger: MutableStateFlow<Int>
+) {
     val context = LocalContext.current
     val hostView = LocalView.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -132,6 +154,16 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
+    val pendingAutoUpdate by autoUpdateTrigger.collectAsState()
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val st = updateState
+        if (granted && st is UpdateState.Available) {
+            UpdateNotificationHelper.showPersistentUpdateNotification(context, st.info)
+        }
+    }
 
     fun startUpdateDownload(info: UpdateInfo) {
         coroutineScope.launch {
@@ -157,13 +189,57 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
     }
 
     LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !UpdateNotificationHelper.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         updateState = UpdateState.Checking
         val result = AppUpdateManager.checkForUpdate()
         updateState = result
-        if (result is UpdateState.Available) {
+        when (result) {
+            is UpdateState.Available -> {
+                UpdateNotificationHelper.showPersistentUpdateNotification(context, result.info)
+                showUpdateDialog = true
+                if (autoUpdateTrigger.value > 0) {
+                    startUpdateDownload(result.info)
+                }
+            }
+            is UpdateState.UpToDate -> {
+                UpdateNotificationHelper.clearUpdateNotification(context)
+                if (prefs.getLastSeenVersionCode() < BuildConfig.VERSION_CODE) {
+                    showWhatsNewDialog = true
+                }
+            }
+            else -> {
+                if (prefs.getLastSeenVersionCode() < BuildConfig.VERSION_CODE) {
+                    showWhatsNewDialog = true
+                }
+            }
+        }
+    }
+
+    // Handle tapping the permanent notification's single "Update" button while app is already open
+    LaunchedEffect(pendingAutoUpdate) {
+        if (pendingAutoUpdate <= 0) return@LaunchedEffect
+        val current = updateState
+        if (current is UpdateState.Available) {
             showUpdateDialog = true
-        } else if (prefs.getLastSeenVersionCode() < BuildConfig.VERSION_CODE) {
-            showWhatsNewDialog = true
+            startUpdateDownload(current.info)
+        } else if (current is UpdateState.ReadyToInstall) {
+            showUpdateDialog = true
+            AppUpdateManager.launchInstaller(context, current.apkFile)
+        } else if (current !is UpdateState.Idle && current !is UpdateState.Downloading && current !is UpdateState.Checking) {
+            updateState = UpdateState.Checking
+            val result = AppUpdateManager.checkForUpdate()
+            updateState = result
+            if (result is UpdateState.Available) {
+                UpdateNotificationHelper.showPersistentUpdateNotification(context, result.info)
+                showUpdateDialog = true
+                startUpdateDownload(result.info)
+            } else if (result is UpdateState.UpToDate) {
+                UpdateNotificationHelper.clearUpdateNotification(context)
+            }
         }
     }
 
@@ -796,7 +872,10 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                                         val result = AppUpdateManager.checkForUpdate()
                                         updateState = result
                                         if (result is UpdateState.Available) {
+                                            UpdateNotificationHelper.showPersistentUpdateNotification(context, result.info)
                                             showUpdateDialog = true
+                                        } else if (result is UpdateState.UpToDate) {
+                                            UpdateNotificationHelper.clearUpdateNotification(context)
                                         }
                                     }
                                 }

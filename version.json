@@ -1,6 +1,6 @@
 {
-  "versionCode": 25,
-  "versionName": "1.0.24",
+  "versionCode": 26,
+  "versionName": "1.0.25",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Added dedicated translucent IME window theme with PixelFormat.TRANSPARENT\n• Clears DecorView, content, inputArea, and every ancestor wrapper view inside the IME window\n• Disabled Android navigation bar contrast scrim & dim behind window"
+  "changelog": "• Automatically switches to a seamless flat top edge in WhatsApp & WhatsApp Business (eliminates white corner triangles) while keeping 24dp rounded corners in all other apps\n• Added permanent ongoing update notification pinned in the notification panel with ONLY an 'Update' button until you update\n• Auto-checks every 15 minutes in the background and clears the notification the instant the new update installs"
 }

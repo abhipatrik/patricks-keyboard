@@ -52,6 +52,16 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 26,
+            versionName = "1.0.25",
+            title = "WhatsApp Corner Fix & Permanent Update Alert",
+            highlights = listOf(
+                "Automatically switches to a seamless flat top edge in WhatsApp & WhatsApp Business (eliminates white corner triangles) while keeping 24dp rounded corners in all other apps",
+                "Added permanent ongoing update notification pinned in the notification panel with ONLY an 'Update' button until you update",
+                "Auto-checks every 15 minutes in the background and clears the notification the instant the new update installs"
+            )
+        ),
+        ReleaseNote(
             versionCode = 25,
             versionName = "1.0.24",
             title = "Transparent Rounded Corner Edges",

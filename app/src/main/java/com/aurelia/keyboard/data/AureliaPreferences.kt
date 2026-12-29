@@ -173,6 +173,12 @@ class AureliaPreferences(context: Context) {
         prefs.edit().putInt(KEY_LAST_SEEN_VERSION, code).apply()
     }
 
+    fun getLastUpdateCheckMs(): Long = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
+
+    fun setLastUpdateCheckMs(timeMs: Long) {
+        prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_MS, timeMs).apply()
+    }
+
     private fun loadSettings(): AureliaSettings {
         return AureliaSettings(
             themeId = prefs.getString(KEY_THEME_ID, "system_adaptive") ?: "system_adaptive",
@@ -226,6 +232,7 @@ class AureliaPreferences(context: Context) {
         private const val KEY_PERSONAL_WORDS = "personal_words"
         private const val KEY_USER_BIGRAMS = "user_bigrams"
         private const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
+        private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
 
         @Volatile
         private var instance: AureliaPreferences? = null

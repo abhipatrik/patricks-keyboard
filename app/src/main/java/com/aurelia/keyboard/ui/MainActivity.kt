@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Palette
@@ -120,7 +121,8 @@ private enum class SettingsScreen(val title: String) {
     BOTTOM_ROW("Bottom Row Keys"),
     SOUND("Sound & Haptics"),
     CLIPBOARD("Clipboard & History"),
-    UPDATES("Updates")
+    UPDATES("Updates"),
+    ABOUT("About")
 }
 
 class MainActivity : ComponentActivity() {
@@ -534,6 +536,16 @@ private fun PatricksKeyboardStudio(
             ) {
                 activeScreen = SettingsScreen.UPDATES
                 triggerUpdateCheck(showPopupIfAvailable = false)
+            }
+
+            SettingsNavRow(
+                icon = Icons.Rounded.Info,
+                title = "About",
+                subtitle = "v${BuildConfig.VERSION_NAME} · Features & Developer",
+                cardColor = cardColor, cardBorder = cardBorder,
+                primaryText = primaryText, mutedText = mutedText, accent = accent
+            ) {
+                activeScreen = SettingsScreen.ABOUT
             }
         }
             }
@@ -1171,6 +1183,124 @@ private fun PatricksKeyboardStudio(
                                 fontSize = 12.5.sp,
                                 lineHeight = 18.sp
                             )
+                        }
+                    }
+
+                    SettingsScreen.ABOUT -> {
+                        // App Identity Card
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(cardColor)
+                                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Patrick's Keyboard",
+                                color = primaryText,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                                color = accent,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "A fast, private, flat-minimal Android keyboard engineered for effortless typing, smooth motion, and ultra-low battery consumption.",
+                                color = mutedText,
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp
+                            )
+                        }
+
+                        // Developer Credit Card
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(cardColor)
+                                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "DEVELOPER",
+                                color = mutedText,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp
+                            )
+                            Text(
+                                text = "Abhishek Patrick",
+                                color = primaryText,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        // Complete Features Card
+                        val appFeatures = listOf(
+                            "Adaptive & Curated Themes" to "Dynamic Light/Dark System Adaptive theme plus multiple curated finishes with Key Height, Corner Softness & Bottom Lift optical dial sliders.",
+                            "Fast-Typing Engine" to "Multi-touch FIFO tap ordering, nearest-edge hit bias, chorded Shift+Key support, auto-capitalize & double-space period.",
+                            "Accurate Glide Typing" to "Full untruncated swipe path capture with monotonic waypoint order and direction-cosine scoring.",
+                            "Smart Predictions & Typo Recovery" to "Multi-layer offline English & Hinglish engine (935K+ lexicon, bigrams, trigrams, phonetic & consonant-skeleton typo recovery, on-device learning & Backspace undo auto-correct).",
+                            "Clean Suggestion Strip" to "Stays blank on empty fields, displays smart completions after typing, adjustable height (22–56 dp) & hide/unhide control.",
+                            "One-Tap Clipboard & History" to "Freshly copied clip chip in the strip for instant paste, built-in Clips drawer with copy icon, pin, delete & auto-delete timer (15m–7d / Never).",
+                            "Smart Number Pad & Email Mode" to "Automatic dialer-style Number, Phone & Decimal keypad in numeric fields and @ / @gmail.com / .com domain suggestions in email fields.",
+                            "2D Cursor Trackpad" to "Hold & slide the spacebar with a clean morphing 'Move cursor' overlay for smooth Up, Down, Left & Right cursor control.",
+                            "Instant Floating Key Popups" to "Unclipped overlay popups across every row that stay visible until release, with optional morph animation.",
+                            "Key Sound & Haptics" to "Crisp tactile sounds (standard, space, delete, return) with volume dial (5–100%) and Off / Light / Crisp / Strong haptic presets.",
+                            "Customizable Bottom Row" to "Independent toggles for Comma, Emoji & Full Stop keys with optional reveal on Shift, plus Emoji & Clips drawer.",
+                            "Luxury Glide Motion & Rounded Edges" to "Quintic-out keyboard open/close animation with staggered micro-lift, smooth Enter newline behavior in chats & transparent rounded top corners.",
+                            "Built-In OTA Updater" to "Background checks, in-notification Update → Download → Install flow, immutable version-tagged downloads, strict APK version verification & What's New page.",
+                            "Battery & Privacy Friendly" to "100% offline typing engine, RAM-cached learning & clipboard, battery-aware update checks, and app cloud backup disabled (allowBackup=false)."
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(cardColor)
+                                .border(1.dp, cardBorder, RoundedCornerShape(18.dp))
+                                .padding(vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = "FEATURES",
+                                color = mutedText,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.2.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                            appFeatures.forEachIndexed { idx, (title, desc) ->
+                                if (idx > 0) {
+                                    RowDivider(cardBorder)
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = title,
+                                        color = primaryText,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = desc,
+                                        color = mutedText,
+                                        fontSize = 11.8.sp,
+                                        lineHeight = 16.5.sp
+                                    )
+                                }
+                            }
                         }
                     }
                 }

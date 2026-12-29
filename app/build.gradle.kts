@@ -12,8 +12,8 @@ android {
         applicationId = "com.aurelia.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "1.1.6"
+        versionCode = 35
+        versionName = "1.1.7"
 
         vectorDrawables {
             useSupportLibrary = true

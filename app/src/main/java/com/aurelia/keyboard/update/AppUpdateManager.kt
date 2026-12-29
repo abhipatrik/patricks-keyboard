@@ -54,6 +54,15 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 35,
+            versionName = "1.1.7",
+            title = "About Page & Full Features Guide",
+            highlights = listOf(
+                "Added a new About sub-screen under Settings listing every feature inside Patrick's Keyboard",
+                "Added Developer credit: Abhishek Patrick"
+            )
+        ),
+        ReleaseNote(
             versionCode = 34,
             versionName = "1.1.6",
             title = "Startup Crash Hotfix",

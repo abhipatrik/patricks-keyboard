@@ -10,8 +10,10 @@ import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.widget.PopupWindow
 import com.aurelia.keyboard.data.AureliaSettings
 import com.aurelia.keyboard.theme.AureliaThemeSpec
 import com.aurelia.keyboard.theme.AureliaThemes
@@ -68,9 +70,13 @@ class AureliaKeyboardView(context: Context) : View(context) {
     private var lastTapSpaceTime = 0L
     private var lastTapShiftTime = 0L
 
-    // Popup state (with guaranteed auto-hide failsafe)
+    // Popup state (unclipped floating PopupWindow, stays visible until finger lifts)
     private var popupKey: KeyModel? = null
     private var popupAlpha = 0f
+    private var popupDownTime = 0L
+    private var popupWindow: PopupWindow? = null
+    private var popupBubbleView: KeyPopupBubbleView? = null
+    private val windowLocation = IntArray(2)
 
     // Spacebar trackpad state
     private var isTrackpadActive = false
@@ -87,9 +93,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
     private var backspaceRepeatCount = 0
 
     private val popupDismissRunnable = Runnable {
-        popupKey = null
-        popupAlpha = 0f
-        invalidate()
+        dismissPopupImmediate()
     }
 
     private val spaceTrackpadRunnable = Runnable {
@@ -98,7 +102,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
             isTrackpadActive = true
             trackpadLastX = downX
             trackpadAccumulator = 0f
-            popupKey = null
+            dismissPopupImmediate()
             listener?.onTactileEvent(TactileFeedbackEngine.EventKind.TICK)
             invalidate()
         }
@@ -160,6 +164,11 @@ class AureliaKeyboardView(context: Context) : View(context) {
     fun applyConfig(theme: AureliaThemeSpec, settings: AureliaSettings) {
         this.theme = theme
         this.settings = settings
+        if (!settings.showKeyPopup) {
+            dismissPopupImmediate()
+        } else {
+            popupBubbleView?.invalidate()
+        }
         rebuildLayout()
         requestLayout()
         invalidate()
@@ -328,29 +337,13 @@ class AureliaKeyboardView(context: Context) : View(context) {
             }
         }
 
-        // 5. Flat auto-hiding key press popup
+        // 5. Fallback key press popup only when floating PopupWindow is unavailable
         val pKey = popupKey
-        if (pKey != null && !isTrackpadActive && !isGliding && settings.showKeyPopup &&
-            (pKey.kind == KeyKind.LETTER || pKey.kind == KeyKind.SYMBOL || pKey.kind == KeyKind.NUMBER)
+        if (pKey != null && popupWindow?.isShowing != true && (!isAttachedToWindow || windowToken == null) &&
+            !isTrackpadActive && !isGliding && settings.showKeyPopup && isPopupEligible(pKey)
         ) {
-            val stillHolding = pointerKeys.values.any { it.id == pKey.id }
-            if (!stillHolding) {
-                popupAlpha -= dt * 12f
-                if (popupAlpha <= 0.02f) {
-                    popupAlpha = 0f
-                    popupKey = null
-                } else {
-                    needsNextFrame = true
-                    canvas.saveLayerAlpha(null, (popupAlpha * 255).toInt().coerceIn(0, 255))
-                    drawFlatPopup(canvas, pKey)
-                    canvas.restore()
-                }
-            } else {
-                popupAlpha = 1f
-                drawFlatPopup(canvas, pKey)
-            }
-        } else {
-            popupAlpha = 0f
+            popupAlpha = 1f
+            drawFlatPopup(canvas, pKey)
         }
 
         if (needsNextFrame) {
@@ -525,6 +518,125 @@ class AureliaKeyboardView(context: Context) : View(context) {
         }
     }
 
+    private fun isPopupEligible(key: KeyModel): Boolean =
+        key.kind == KeyKind.LETTER || key.kind == KeyKind.SYMBOL || key.kind == KeyKind.NUMBER
+
+    private inner class KeyPopupBubbleView(context: Context) : View(context) {
+        var label: String = ""
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(0.85f)
+        }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        private val bubbleRect = RectF()
+        private val shadowRect = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            if (label.isEmpty()) return
+            val pad = dp(8f)
+            val rad = dp(12f)
+            bubbleRect.set(pad, pad, width - pad, height - pad)
+            shadowRect.set(bubbleRect.left, bubbleRect.top + dp(3f), bubbleRect.right, bubbleRect.bottom + dp(3f))
+
+            shadowPaint.color = theme.popupShadow
+            canvas.drawRoundRect(shadowRect, rad, rad, shadowPaint)
+
+            fillPaint.color = theme.popupTop
+            canvas.drawRoundRect(bubbleRect, rad, rad, fillPaint)
+
+            // Crisp hairline outline so floating popup reads clearly over both light & dark apps
+            borderPaint.color = if (theme.isLight) 0x1A000000 else 0x29FFFFFF
+            canvas.drawRoundRect(bubbleRect, rad, rad, borderPaint)
+
+            textPaint.color = theme.popupText
+            textPaint.textSize = dp(27f)
+            val fm = textPaint.fontMetrics
+            canvas.drawText(label, bubbleRect.centerX(), bubbleRect.centerY() - (fm.ascent + fm.descent) * 0.5f, textPaint)
+        }
+    }
+
+    private fun showOrUpdatePopup(key: KeyModel) {
+        popupKey = key
+        popupDownTime = SystemClock.uptimeMillis()
+        handler.removeCallbacks(popupDismissRunnable)
+        if (!settings.showKeyPopup || !isPopupEligible(key) || isTrackpadActive || isGliding) {
+            dismissPopupWindowOnly()
+            return
+        }
+        if (!isAttachedToWindow || windowToken == null || width <= 0 || height <= 0) {
+            invalidate()
+            return
+        }
+
+        val kr = key.drawRect
+        val shadowPad = dp(8f)
+        val bubbleW = max(kr.width() * 1.44f, dp(44f))
+        val bubbleH = dp(48f)
+        val totalW = (bubbleW + shadowPad * 2f).toInt()
+        val totalH = (bubbleH + shadowPad * 2f).toInt()
+
+        getLocationInWindow(windowLocation)
+        val minBubbleLeft = windowLocation[0] + dp(3f)
+        val maxBubbleLeft = (windowLocation[0] + width - bubbleW - dp(3f)).coerceAtLeast(minBubbleLeft)
+        val bubbleLeft = (windowLocation[0] + kr.centerX() - bubbleW * 0.5f).coerceIn(minBubbleLeft, maxBubbleLeft)
+        // Float cleanly above the key's top edge (even past keyboard/strip top boundary for Row 1!)
+        val bubbleTop = windowLocation[1] + kr.top - bubbleH - dp(8f)
+
+        val popX = (bubbleLeft - shadowPad).toInt()
+        val popY = (bubbleTop - shadowPad).toInt()
+
+        try {
+            val bubble = popupBubbleView ?: KeyPopupBubbleView(context).also { popupBubbleView = it }
+            bubble.label = key.label
+            bubble.invalidate()
+
+            val pw = popupWindow ?: PopupWindow(bubble, totalW, totalH, false).apply {
+                isTouchable = false
+                isFocusable = false
+                isOutsideTouchable = false
+                isClippingEnabled = false
+                setBackgroundDrawable(null)
+                animationStyle = 0
+                elevation = 0f
+            }.also { popupWindow = it }
+
+            if (pw.isShowing) {
+                pw.update(popX, popY, totalW, totalH)
+            } else {
+                pw.width = totalW
+                pw.height = totalH
+                pw.showAtLocation(this, Gravity.NO_GRAVITY, popX, popY)
+            }
+            popupAlpha = 1f
+        } catch (_: Throwable) {
+            // Safe fallback if window token became invalid mid-frame
+            invalidate()
+        }
+    }
+
+    private fun dismissPopupWindowOnly() {
+        val pw = popupWindow ?: return
+        try {
+            if (pw.isShowing) {
+                pw.dismiss()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun dismissPopupImmediate() {
+        handler.removeCallbacks(popupDismissRunnable)
+        popupKey = null
+        popupAlpha = 0f
+        dismissPopupWindowOnly()
+        invalidate()
+    }
+
     private fun drawFlatPopup(canvas: Canvas, key: KeyModel) {
         val kr = key.drawRect
         val popW = max(kr.width() * 1.40f, dp(42f))
@@ -562,7 +674,6 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 pointerKeys[pid] = key
                 downX = x
                 downY = y
-                popupKey = key
                 isTrackpadActive = false
                 isGliding = false
                 backspaceRepeatCount = 0
@@ -570,7 +681,9 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 handler.removeCallbacks(spaceTrackpadRunnable)
                 handler.removeCallbacks(backspaceRepeatRunnable)
                 handler.removeCallbacks(popupDismissRunnable)
-                handler.postDelayed(popupDismissRunnable, 420L)
+
+                // Show popup immediately and keep it visible for the entire press (no early timeout!)
+                showOrUpdatePopup(key)
 
                 fireFeedbackFor(key)
 
@@ -618,7 +731,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 val key = findKeyAt(event.getX(idx), event.getY(idx)) ?: return true
                 pointerKeys[pid] = key
                 primaryPointerId = pid
-                popupKey = key
+                showOrUpdatePopup(key)
                 fireFeedbackFor(key)
 
                 if (key.kind == KeyKind.BACKSPACE) {
@@ -656,7 +769,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     abs(x - downX) > dp(18f)
                 ) {
                     handler.removeCallbacks(spaceTrackpadRunnable)
-                    popupKey = null
+                    dismissPopupImmediate()
                     isTrackpadActive = true
                     trackpadLastX = x
                     trackpadAccumulator = 0f
@@ -684,9 +797,8 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     } else if (dist > dp(34f)) {
                         val over = findKeyAt(x, y)
                         if (over != null && over.kind == KeyKind.LETTER && over.id != activeKey.id) {
-                            handler.removeCallbacks(popupDismissRunnable)
                             isGliding = true
-                            popupKey = null
+                            dismissPopupImmediate()
                             val nowMs = SystemClock.uptimeMillis()
                             for (h in 0 until event.historySize) {
                                 glideTrail.add(TrailPoint(event.getHistoricalX(pIdx, h), event.getHistoricalY(pIdx, h), event.getHistoricalEventTime(h)))
@@ -710,8 +822,13 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 if (pid == primaryPointerId) {
                     handler.removeCallbacks(spaceTrackpadRunnable)
                     handler.removeCallbacks(backspaceRepeatRunnable)
-                    popupKey = null
-                    popupAlpha = 0f
+                    val remaining = pointerKeys.entries.lastOrNull()
+                    if (remaining != null) {
+                        primaryPointerId = remaining.key
+                        showOrUpdatePopup(remaining.value)
+                    } else {
+                        dismissPopupImmediate()
+                    }
                 }
                 invalidate()
                 return true
@@ -750,10 +867,16 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 isGliding = false
 
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL || wasGliding || wasTrackpad) {
-                    popupKey = null
-                    popupAlpha = 0f
+                    dismissPopupImmediate()
                 } else {
-                    handler.postDelayed(popupDismissRunnable, 90L)
+                    // Instant dismiss once a held key is released; brief 70ms floor for ultra-quick taps
+                    val heldMs = SystemClock.uptimeMillis() - popupDownTime
+                    val remaining = (70L - heldMs).coerceAtLeast(0L)
+                    if (remaining == 0L) {
+                        dismissPopupImmediate()
+                    } else {
+                        handler.postDelayed(popupDismissRunnable, remaining)
+                    }
                 }
                 invalidate()
                 return true
@@ -848,16 +971,17 @@ class AureliaKeyboardView(context: Context) : View(context) {
             handler.removeCallbacksAndMessages(null)
             pointerKeys.clear()
             committedPointers.clear()
-            popupKey = null
-            popupAlpha = 0f
             isTrackpadActive = false
             isGliding = false
-            invalidate()
+            dismissPopupImmediate()
         }
     }
 
     override fun onDetachedFromWindow() {
         handler.removeCallbacksAndMessages(null)
+        dismissPopupImmediate()
+        popupWindow = null
+        popupBubbleView = null
         super.onDetachedFromWindow()
     }
 }

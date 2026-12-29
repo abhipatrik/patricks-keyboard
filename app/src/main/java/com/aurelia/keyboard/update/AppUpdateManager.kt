@@ -52,6 +52,16 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 24,
+            versionName = "1.0.23",
+            title = "Unclipped Top-Row Key Popups",
+            highlights = listOf(
+                "Fixed first-row (QWERTY & number row) key popups using a floating overlay PopupWindow so they never get clipped",
+                "Removed the 420ms early hide timer — popups now stay visible the entire time you hold a key until release",
+                "Added subtle border contrast so popups stay crisp over both light and dark apps"
+            )
+        ),
+        ReleaseNote(
             versionCode = 23,
             versionName = "1.0.22",
             title = "All Sliders Upgraded to Glass Dial",

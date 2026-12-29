@@ -1,6 +1,6 @@
 {
-  "versionCode": 23,
-  "versionName": "1.0.22",
+  "versionCode": 24,
+  "versionName": "1.0.23",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Upgraded Key Height, Corner Softness, Bottom Lift, and Suggestion Strip Height to match the Key Sound Volume optical liquid-glass ruler dial\n• Each dial has custom tick spacing, smooth drag sensitivity, tap-to-nudge steps, and crisp tabular gold readouts"
+  "changelog": "• Fixed first-row (QWERTY & number row) key popups using a floating overlay PopupWindow so they never get clipped\n• Removed the 420ms early hide timer — popups now stay visible the entire time you hold a key until release\n• Added subtle border contrast so popups stay crisp over both light and dark apps"
 }

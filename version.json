@@ -1,6 +1,6 @@
 {
-  "versionCode": 33,
-  "versionName": "1.1.5",
-  "apkUrl": "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v1.1.5/PatricksKeyboard.apk",
-  "changelog": "• Fixed old-version loop: every release now downloads from an immutable version-tagged URL (zero stale CDN cache)\n• Added strict APK versionCode verification before install so an older version can never be installed by mistake\n• Fixed notification panel 'Update' button: starts downloading immediately using expedited execution & explicit PendingIntent\n• Opening the app no longer resets an active or completed notification download"
+  "versionCode": 34,
+  "versionName": "1.1.6",
+  "apkUrl": "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v1.1.6/PatricksKeyboard.apk",
+  "changelog": "• Fixed immediate crash on opening the app and keyboard (added missing ACCESS_NETWORK_STATE permission and safe guard)\n• Explicitly protected background update services and receivers in release builds"
 }

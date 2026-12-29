@@ -1,6 +1,6 @@
 {
-  "versionCode": 34,
-  "versionName": "1.1.6",
-  "apkUrl": "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v1.1.6/PatricksKeyboard.apk",
-  "changelog": "• Fixed immediate crash on opening the app and keyboard (added missing ACCESS_NETWORK_STATE permission and safe guard)\n• Explicitly protected background update services and receivers in release builds"
+  "versionCode": 35,
+  "versionName": "1.1.7",
+  "apkUrl": "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v1.1.7/PatricksKeyboard.apk",
+  "changelog": "• Added a new About sub-screen under Settings listing every feature inside Patrick's Keyboard\n• Added Developer credit: Abhishek Patrick"
 }

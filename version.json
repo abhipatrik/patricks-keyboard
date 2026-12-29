@@ -1,6 +1,6 @@
 {
-  "versionCode": 35,
-  "versionName": "1.1.7",
-  "apkUrl": "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v1.1.7/PatricksKeyboard.apk",
-  "changelog": "• Added a new About sub-screen under Settings listing every feature inside Patrick's Keyboard\n• Added Developer credit: Abhishek Patrick"
+  "versionCode": 36,
+  "versionName": "1.1.8",
+  "apkUrl": "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v1.1.8/PatricksKeyboard.apk",
+  "changelog": "• Upgraded keyboard open animation with a visible, velvet sheet glide + subtle scale settle + staggered key grid & strip entrance\n• Added dedicated Privacy First card inside About (100% offline typing, zero tracking/ads, local auto-expiring clipboard & no cloud backup)\n• Restored smart starter suggestions when a text box is empty while keeping the one-tap clipboard paste chip intact"
 }

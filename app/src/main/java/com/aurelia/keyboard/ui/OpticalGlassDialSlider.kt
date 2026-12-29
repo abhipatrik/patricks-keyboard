@@ -62,6 +62,11 @@ fun OpticalGlassDialSlider(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float> = 0.05f..1.0f,
     enabled: Boolean = true,
+    displayScale: Float = 100f,
+    tickUnitStep: Float = 2f,
+    tapDeltaUnits: Int = 5,
+    dpPerUnit: Dp = 4.2.dp,
+    detentEvery: Int = 2,
     onValueChange: (Float) -> Unit,
     onStepPreview: ((Float) -> Unit)? = null,
     onValueChangeFinished: (() -> Unit)? = null,
@@ -70,17 +75,17 @@ fun OpticalGlassDialSlider(
 ) {
     val view = LocalView.current
     val density = LocalDensity.current
-    val dpPerUnitPx = with(density) { 4.2.dp.toPx() }
+    val dpPerUnitPx = with(density) { dpPerUnit.toPx() }
 
     val minVal = valueRange.start
     val maxVal = valueRange.endInclusive
-    val minPct = (minVal * 100f).roundToInt()
-    val maxPct = (maxVal * 100f).roundToInt()
+    val minUnit = (minVal * displayScale).roundToInt()
+    val maxUnit = (maxVal * displayScale).roundToInt()
 
     var isDragging by remember { mutableStateOf(false) }
-    var dragUnits by remember { mutableFloatStateOf((value * 100f).coerceIn(minPct.toFloat(), maxPct.toFloat())) }
-    var lastDetentInt by remember { mutableIntStateOf((value * 100f).roundToInt()) }
-    var lastPreviewStep by remember { mutableIntStateOf((value * 100f).roundToInt() / 10) }
+    var dragUnits by remember { mutableFloatStateOf((value * displayScale).coerceIn(minUnit.toFloat(), maxUnit.toFloat())) }
+    var lastDetentInt by remember { mutableIntStateOf((value * displayScale).roundToInt()) }
+    var lastPreviewStep by remember { mutableIntStateOf((value * displayScale).roundToInt() / 10) }
 
     // Keep latest callbacks/values readable inside gesture coroutines.
     val currentValue by rememberUpdatedState(value)
@@ -92,9 +97,9 @@ fun OpticalGlassDialSlider(
     val displayedUnits = if (isDragging) {
         dragUnits
     } else {
-        (value * 100f).coerceIn(minPct.toFloat(), maxPct.toFloat())
+        (value * displayScale).coerceIn(minUnit.toFloat(), maxUnit.toFloat())
     }
-    val displayedInt = displayedUnits.roundToInt().coerceIn(minPct, maxPct)
+    val displayedInt = displayedUnits.roundToInt().coerceIn(minUnit, maxUnit)
 
     val goldPrimary by animateColorAsState(
         targetValue = if (enabled) Color(0xFFFFD60A) else Color(0xFF71717A),
@@ -112,25 +117,26 @@ fun OpticalGlassDialSlider(
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(percent = 50))
-            .pointerInput(minPct, maxPct, dpPerUnitPx) {
+            .pointerInput(minUnit, maxUnit, dpPerUnitPx, displayScale, tapDeltaUnits) {
                 detectTapGestures { offset ->
                     if (!currentEnabled) return@detectTapGestures
-                    val delta = if (offset.x < size.width * 0.5f) -5 else 5
-                    val nextInt = ((currentValue * 100f).roundToInt() + delta).coerceIn(minPct, maxPct)
-                    val nextVal = (nextInt / 100f).coerceIn(minVal, maxVal)
-                    if (nextInt != (currentValue * 100f).roundToInt()) {
+                    val delta = if (offset.x < size.width * 0.5f) -tapDeltaUnits else tapDeltaUnits
+                    val currInt = (currentValue * displayScale).roundToInt()
+                    val nextInt = (currInt + delta).coerceIn(minUnit, maxUnit)
+                    val nextVal = (nextInt / displayScale).coerceIn(minVal, maxVal)
+                    if (nextInt != currInt) {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         currentOnValueChange(nextVal)
                         currentOnFinished?.invoke()
                     }
                 }
             }
-            .pointerInput(minPct, maxPct, dpPerUnitPx) {
+            .pointerInput(minUnit, maxUnit, dpPerUnitPx, displayScale, detentEvery) {
                 detectHorizontalDragGestures(
                     onDragStart = {
                         if (!currentEnabled) return@detectHorizontalDragGestures
                         isDragging = true
-                        val startUnits = (currentValue * 100f).coerceIn(minPct.toFloat(), maxPct.toFloat())
+                        val startUnits = (currentValue * displayScale).coerceIn(minUnit.toFloat(), maxUnit.toFloat())
                         dragUnits = startUnits
                         lastDetentInt = startUnits.roundToInt()
                         lastPreviewStep = lastDetentInt / 10
@@ -140,14 +146,14 @@ fun OpticalGlassDialSlider(
                         change.consume()
                         // Natural tape-measure dial direction: drag left reveals higher values on right.
                         val nextUnits = (dragUnits - (dragAmount / dpPerUnitPx))
-                            .coerceIn(minPct.toFloat(), maxPct.toFloat())
+                            .coerceIn(minUnit.toFloat(), maxUnit.toFloat())
                         dragUnits = nextUnits
-                        val rounded = nextUnits.roundToInt().coerceIn(minPct, maxPct)
-                        val clampedFloat = (nextUnits / 100f).coerceIn(minVal, maxVal)
+                        val rounded = nextUnits.roundToInt().coerceIn(minUnit, maxUnit)
+                        val clampedFloat = (nextUnits / displayScale).coerceIn(minVal, maxVal)
                         currentOnValueChange(clampedFloat)
                         if (rounded != lastDetentInt) {
                             lastDetentInt = rounded
-                            if (rounded % 2 == 0) {
+                            if (detentEvery <= 1 || rounded % detentEvery == 0) {
                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             }
                             val stepBucket = rounded / 10
@@ -160,8 +166,8 @@ fun OpticalGlassDialSlider(
                     onDragEnd = {
                         if (!isDragging) return@detectHorizontalDragGestures
                         isDragging = false
-                        val snapped = dragUnits.roundToInt().coerceIn(minPct, maxPct)
-                        currentOnValueChange((snapped / 100f).coerceIn(minVal, maxVal))
+                        val snapped = dragUnits.roundToInt().coerceIn(minUnit, maxUnit)
+                        currentOnValueChange((snapped / displayScale).coerceIn(minVal, maxVal))
                         currentOnFinished?.invoke()
                     },
                     onDragCancel = {
@@ -196,8 +202,7 @@ fun OpticalGlassDialSlider(
                 )
             }
 
-            // Ruler scale parameters (1 tick every 2% units gives crisp spacing matching reference).
-            val tickUnitStep = 2f
+            // Ruler scale parameters
             val tickSpacingPx = 11.5.dp.toPx()
             val tickBottomOuter = h * 0.72f
             val tickHeightOuter = h * 0.125f
@@ -224,7 +229,7 @@ fun OpticalGlassDialSlider(
 
                 for (tIdx in startTick..endTick) {
                     val unitVal = tIdx * tickUnitStep
-                    if (unitVal < minPct - 2 || unitVal > maxPct + 2) continue
+                    if (unitVal < minUnit - tickUnitStep || unitVal > maxUnit + tickUnitStep) continue
                     val deltaUnits = unitVal - displayedUnits
                     val dx = (deltaUnits / tickUnitStep) * tickSpacingPx
                     if (abs(dx) < loupeHalfW * 0.90f) continue
@@ -233,7 +238,7 @@ fun OpticalGlassDialSlider(
 
                     val normEdge = (abs(dx) / (w * 0.50f)).coerceIn(0f, 1f)
                     val edgeFade = (1f - normEdge.pow(1.65f)).coerceIn(0f, 1f)
-                    val outOfRange = if (unitVal < minPct || unitVal > maxPct) 0.18f else 1f
+                    val outOfRange = if (unitVal < minUnit || unitVal > maxUnit) 0.18f else 1f
                     val isMajor = (tIdx % 5 == 0)
                     val th = if (isMajor) tickHeightOuter * 1.12f else tickHeightOuter
                     val tickAlpha = (0.78f * edgeFade * outOfRange * alphaScale).coerceIn(0f, 1f)
@@ -349,14 +354,14 @@ fun OpticalGlassDialSlider(
 
                 for (tIdx in startInner..endInner) {
                     val unitVal = tIdx * tickUnitStep
-                    if (unitVal < minPct - 2 || unitVal > maxPct + 2) continue
+                    if (unitVal < minUnit - tickUnitStep || unitVal > maxUnit + tickUnitStep) continue
                     val deltaUnits = unitVal - displayedUnits
                     val rawDx = (deltaUnits / tickUnitStep) * tickSpacingPx
                     val norm = rawDx / loupeHalfW
                     val absN = abs(norm)
                     if (absN > 1.08f) continue
 
-                    val outOfRange = if (unitVal < minPct || unitVal > maxPct) 0.18f else 1f
+                    val outOfRange = if (unitVal < minUnit || unitVal > maxUnit) 0.18f else 1f
                     // Gentle fisheye stretch inside lens center, compressing slightly at outer curved glass wall
                     val magnifiedDx = if (absN < 0.72f) {
                         rawDx * 1.15f
@@ -510,13 +515,13 @@ fun OpticalGlassDialSlider(
         Text(
             text = "$displayedInt",
             color = goldPrimary,
-            fontSize = 21.sp,
+            fontSize = if (height < 75.dp) 20.sp else 21.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
             style = TextStyle(fontFeatureSettings = "tnum"),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 8.dp)
+                .padding(top = height * 0.095f)
         )
     }
 }

@@ -1,6 +1,6 @@
 {
-  "versionCode": 22,
-  "versionName": "1.0.21",
+  "versionCode": 23,
+  "versionName": "1.0.22",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Added Suggestion Strip Height slider (22–56 dp) right under Show Suggestion Strip\n• Suggestion text & dividers scale smoothly across compact and tall strip sizes\n• Updates live on the open keyboard with zero restart"
+  "changelog": "• Upgraded Key Height, Corner Softness, Bottom Lift, and Suggestion Strip Height to match the Key Sound Volume optical liquid-glass ruler dial\n• Each dial has custom tick spacing, smooth drag sensitivity, tap-to-nudge steps, and crisp tabular gold readouts"
 }

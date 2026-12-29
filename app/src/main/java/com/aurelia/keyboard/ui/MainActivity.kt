@@ -45,8 +45,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -573,24 +571,34 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                 Text("Key Height", color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text("${(settings.keyHeightScale * 100).roundToInt()}%", color = accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
             }
-            Slider(
+            OpticalGlassDialSlider(
                 value = settings.keyHeightScale,
-                onValueChange = { v -> prefs.update { it.copy(keyHeightScale = v) } },
                 valueRange = 0.65f..1.15f,
-                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = cardBorder)
+                displayScale = 100f,
+                tickUnitStep = 2f,
+                tapDeltaUnits = 2,
+                dpPerUnit = 5.0.dp,
+                detentEvery = 2,
+                height = 72.dp,
+                onValueChange = { v -> prefs.update { it.copy(keyHeightScale = v) } },
+                modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)
             )
-            Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Corner Softness", color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text("${settings.cornerRadiusDp.roundToInt()} dp", color = accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
             }
-            Slider(
+            OpticalGlassDialSlider(
                 value = settings.cornerRadiusDp,
-                onValueChange = { v -> prefs.update { it.copy(cornerRadiusDp = v) } },
                 valueRange = 0.0f..22.0f,
-                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = cardBorder)
+                displayScale = 1f,
+                tickUnitStep = 1f,
+                tapDeltaUnits = 1,
+                dpPerUnit = 10.5.dp,
+                detentEvery = 1,
+                height = 72.dp,
+                onValueChange = { v -> prefs.update { it.copy(cornerRadiusDp = v) } },
+                modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)
             )
-            Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Bottom Lift (Extra)", color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(
@@ -600,11 +608,17 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                     fontWeight = FontWeight.SemiBold
                 )
             }
-            Slider(
+            OpticalGlassDialSlider(
                 value = settings.bottomOffsetDp,
-                onValueChange = { v -> prefs.update { it.copy(bottomOffsetDp = v) } },
                 valueRange = 0f..36f,
-                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent, inactiveTrackColor = cardBorder)
+                displayScale = 1f,
+                tickUnitStep = 1f,
+                tapDeltaUnits = 2,
+                dpPerUnit = 7.5.dp,
+                detentEvery = 1,
+                height = 72.dp,
+                onValueChange = { v -> prefs.update { it.copy(bottomOffsetDp = v) } },
+                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
             )
         }
 
@@ -658,7 +672,7 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 10.dp)
+                    .padding(bottom = 12.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
@@ -674,18 +688,18 @@ private fun PatricksKeyboardStudio(prefs: AureliaPreferences) {
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                Slider(
+                OpticalGlassDialSlider(
                     value = settings.suggestionStripHeightDp,
-                    onValueChange = { v -> prefs.update { it.copy(suggestionStripHeightDp = v) } },
-                    enabled = settings.showSuggestionStrip,
                     valueRange = 22f..56f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = accent,
-                        activeTrackColor = accent,
-                        inactiveTrackColor = cardBorder,
-                        disabledThumbColor = mutedText.copy(alpha = 0.5f),
-                        disabledActiveTrackColor = mutedText.copy(alpha = 0.35f)
-                    )
+                    enabled = settings.showSuggestionStrip,
+                    displayScale = 1f,
+                    tickUnitStep = 1f,
+                    tapDeltaUnits = 2,
+                    dpPerUnit = 7.5.dp,
+                    detentEvery = 1,
+                    height = 72.dp,
+                    onValueChange = { v -> prefs.update { it.copy(suggestionStripHeightDp = v) } },
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
                 )
             }
             RowDivider(cardBorder)

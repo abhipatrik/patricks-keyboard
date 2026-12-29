@@ -52,6 +52,15 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 23,
+            versionName = "1.0.22",
+            title = "All Sliders Upgraded to Glass Dial",
+            highlights = listOf(
+                "Upgraded Key Height, Corner Softness, Bottom Lift, and Suggestion Strip Height to match the Key Sound Volume optical liquid-glass ruler dial",
+                "Each dial has custom tick spacing, smooth drag sensitivity, tap-to-nudge steps, and crisp tabular gold readouts"
+            )
+        ),
+        ReleaseNote(
             versionCode = 22,
             versionName = "1.0.21",
             title = "Adjustable Suggestion Strip Height",

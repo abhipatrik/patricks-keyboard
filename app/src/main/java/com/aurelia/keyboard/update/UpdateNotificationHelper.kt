@@ -31,8 +31,9 @@ import java.io.File
 /**
  * Manages the permanent update notification pinned in the Android notification panel:
  * - Zero "What's New" text inside notifications (What's New stays strictly inside the app).
- * - Single "Update" button -> downloads directly in the notification panel with live progress bar.
- * - On completion -> single "Install" button launches the Android Package Installer immediately.
+ * - Single "Update" button -> starts downloading IMMEDIATELY in the notification panel with live progress bar.
+ * - On completion -> single "Install" button launches the Android Package Installer directly.
+ * - Never overwritten by background checks while a download is running or ready to install.
  * - Automatically cleared the instant the updated APK finishes installing.
  */
 object UpdateNotificationHelper {
@@ -48,6 +49,20 @@ object UpdateNotificationHelper {
 
     private const val JOB_ID_PERIODIC_CHECK = 7001
     private const val JOB_ID_DOWNLOAD = 7002
+
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var activeDownloadVersionCode: Int = 0
+
+    @Volatile
+    private var readyApkVersionCode: Int = 0
+
+    @Volatile
+    private var readyApkFile: File? = null
+
+    fun isDownloadBusyFor(versionCode: Int): Boolean =
+        activeDownloadVersionCode == versionCode || readyApkVersionCode == versionCode
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -81,13 +96,15 @@ object UpdateNotificationHelper {
     private fun buildStartDownloadPendingIntent(context: Context, info: UpdateInfo): PendingIntent {
         val intent = Intent(context, UpdateActionReceiver::class.java).apply {
             action = ACTION_START_DOWNLOAD
+            setPackage(context.packageName)
             putExtra(EXTRA_VERSION_CODE, info.versionCode)
             putExtra(EXTRA_VERSION_NAME, info.versionName)
             putExtra(EXTRA_APK_URL, info.apkUrl)
         }
+        val reqCode = NOTIFICATION_ID + 100 + (info.versionCode and 0x7FFF)
         return PendingIntent.getBroadcast(
             context,
-            NOTIFICATION_ID + 1,
+            reqCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -95,6 +112,13 @@ object UpdateNotificationHelper {
 
     fun showPersistentUpdateNotification(context: Context, info: UpdateInfo) {
         if (!hasNotificationPermission(context)) return
+        // NEVER clobber an active download progress bar or ready-to-install notification!
+        if (activeDownloadVersionCode == info.versionCode) return
+        val existingFile = readyApkFile
+        if (readyApkVersionCode == info.versionCode && existingFile != null && existingFile.exists()) {
+            showReadyToInstallNotification(context, info, existingFile)
+            return
+        }
         ensureChannel(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
@@ -142,7 +166,7 @@ object UpdateNotificationHelper {
             val totMb = String.format("%.1f", totalBytes / (1024f * 1024f))
             "$percent% · $dlMb / $totMb MB"
         } else {
-            "Downloading update…"
+            "Starting download…"
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -178,7 +202,7 @@ object UpdateNotificationHelper {
             }
             PendingIntent.getActivity(
                 context,
-                NOTIFICATION_ID + 2,
+                NOTIFICATION_ID + 200 + (info.versionCode and 0x7FFF),
                 installIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -192,7 +216,7 @@ object UpdateNotificationHelper {
             }
             PendingIntent.getActivity(
                 context,
-                NOTIFICATION_ID + 2,
+                NOTIFICATION_ID + 200 + (info.versionCode and 0x7FFF),
                 permIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -215,16 +239,17 @@ object UpdateNotificationHelper {
         nm.notify(NOTIFICATION_ID, notification)
     }
 
-    fun showDownloadFailedNotification(context: Context, info: UpdateInfo) {
+    fun showDownloadFailedNotification(context: Context, info: UpdateInfo, reason: String? = null) {
         if (!hasNotificationPermission(context)) return
         ensureChannel(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
         val retryPi = buildStartDownloadPendingIntent(context, info)
+        val body = if (!reason.isNullOrBlank()) reason.take(90) else "Tap Update to try again."
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_update)
             .setContentTitle("Update v${info.versionName} download failed")
-            .setContentText("Tap Update to try again.")
+            .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -236,8 +261,63 @@ object UpdateNotificationHelper {
     }
 
     fun clearUpdateNotification(context: Context) {
+        activeDownloadVersionCode = 0
+        readyApkVersionCode = 0
+        readyApkFile = null
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         nm.cancel(NOTIFICATION_ID)
+    }
+
+    /**
+     * Immediately starts downloading the APK inside the notification panel (zero JobScheduler delay).
+     * Guarded against duplicate parallel downloads.
+     */
+    fun startImmediateDownload(context: Context, info: UpdateInfo, onFinished: (() -> Unit)? = null) {
+        val appCtx = context.applicationContext
+        synchronized(this) {
+            if (activeDownloadVersionCode == info.versionCode) {
+                onFinished?.invoke()
+                return
+            }
+            activeDownloadVersionCode = info.versionCode
+            readyApkVersionCode = 0
+            readyApkFile = null
+        }
+
+        showDownloadingNotification(appCtx, info, 0L, -1L, -1)
+
+        downloadScope.launch {
+            try {
+                var lastNotifPct = -2
+                val result = AppUpdateManager.downloadUpdate(
+                    context = appCtx,
+                    info = info,
+                    emitProgressOnMain = false
+                ) { dl, tot, pct ->
+                    if (pct != lastNotifPct && (pct % 3 == 0 || pct == 100 || pct < 0)) {
+                        lastNotifPct = pct
+                        showDownloadingNotification(appCtx, info, dl, tot, pct)
+                    }
+                }
+                result.fold(
+                    onSuccess = { apkFile ->
+                        readyApkVersionCode = info.versionCode
+                        readyApkFile = apkFile
+                        showReadyToInstallNotification(appCtx, info, apkFile)
+                    },
+                    onFailure = { err ->
+                        readyApkVersionCode = 0
+                        readyApkFile = null
+                        showDownloadFailedNotification(appCtx, info, err.localizedMessage)
+                    }
+                )
+            } finally {
+                if (activeDownloadVersionCode == info.versionCode) {
+                    activeDownloadVersionCode = 0
+                }
+                onFinished?.invoke()
+            }
+        }
     }
 
     /**
@@ -259,29 +339,34 @@ object UpdateNotificationHelper {
         }
     }
 
-    fun enqueueDownloadJob(context: Context, info: UpdateInfo) {
-        val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
+    fun enqueueDownloadJob(context: Context, info: UpdateInfo): Boolean {
+        val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return false
         val extras = PersistableBundle().apply {
             putInt(EXTRA_VERSION_CODE, info.versionCode)
             putString(EXTRA_VERSION_NAME, info.versionName)
             putString(EXTRA_APK_URL, info.apkUrl)
         }
         val component = ComponentName(context, UpdateDownloadJobService::class.java)
-        val job = JobInfo.Builder(JOB_ID_DOWNLOAD, component)
+        val builder = JobInfo.Builder(JOB_ID_DOWNLOAD, component)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setOverrideDeadline(0L)
             .setExtras(extras)
-            .build()
-        try {
-            scheduler.schedule(job)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Expedited runs immediately on Android 12–15 (cannot be combined with setOverrideDeadline!)
+            builder.setExpedited(true)
+        } else {
+            builder.setOverrideDeadline(0L)
+        }
+        return try {
+            scheduler.schedule(builder.build()) == JobScheduler.RESULT_SUCCESS
         } catch (_: Throwable) {
+            false
         }
     }
 }
 
 /**
  * Handles tapping the "Update" button inside the notification panel:
- * immediately switches the notification to a live progress bar & starts downloading in background.
+ * immediately switches the notification to a live progress bar & downloads directly in background.
  */
 class UpdateActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -290,8 +375,11 @@ class UpdateActionReceiver : BroadcastReceiver() {
         val versionName = intent.getStringExtra(UpdateNotificationHelper.EXTRA_VERSION_NAME) ?: return
         val apkUrl = intent.getStringExtra(UpdateNotificationHelper.EXTRA_APK_URL) ?: return
         val info = UpdateInfo(versionCode = versionCode, versionName = versionName, apkUrl = apkUrl, changelog = "")
-        UpdateNotificationHelper.showDownloadingNotification(context, info, 0L, -1L, 0)
-        UpdateNotificationHelper.enqueueDownloadJob(context, info)
+
+        val appCtx = context.applicationContext
+        // Start immediately AND schedule expedited JobService as OS wake-lock safety net
+        UpdateNotificationHelper.startImmediateDownload(appCtx, info)
+        UpdateNotificationHelper.enqueueDownloadJob(appCtx, info)
     }
 }
 
@@ -322,12 +410,9 @@ class UpdateCheckJobService : JobService() {
 }
 
 /**
- * Downloads the update APK in the background while updating the notification progress bar live,
- * then displays the single "Install" button when finished.
+ * Expedited background APK downloader for notification panel updates.
  */
 class UpdateDownloadJobService : JobService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     override fun onStartJob(params: JobParameters?): Boolean {
         val extras = params?.extras ?: return false
         val versionCode = extras.getInt(UpdateNotificationHelper.EXTRA_VERSION_CODE, 0)
@@ -335,26 +420,8 @@ class UpdateDownloadJobService : JobService() {
         val apkUrl = extras.getString(UpdateNotificationHelper.EXTRA_APK_URL) ?: return false
         val info = UpdateInfo(versionCode = versionCode, versionName = versionName, apkUrl = apkUrl, changelog = "")
 
-        scope.launch {
-            try {
-                var lastNotifPct = -1
-                val result = AppUpdateManager.downloadUpdate(applicationContext, info) { dl, tot, pct ->
-                    if (pct != lastNotifPct && (pct % 2 == 0 || pct == 100 || pct < 0)) {
-                        lastNotifPct = pct
-                        UpdateNotificationHelper.showDownloadingNotification(applicationContext, info, dl, tot, pct)
-                    }
-                }
-                result.fold(
-                    onSuccess = { apkFile ->
-                        UpdateNotificationHelper.showReadyToInstallNotification(applicationContext, info, apkFile)
-                    },
-                    onFailure = {
-                        UpdateNotificationHelper.showDownloadFailedNotification(applicationContext, info)
-                    }
-                )
-            } finally {
-                jobFinished(params, false)
-            }
+        UpdateNotificationHelper.startImmediateDownload(applicationContext, info) {
+            jobFinished(params, false)
         }
         return true
     }

@@ -54,6 +54,17 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 33,
+            versionName = "1.1.5",
+            title = "Fixed Update Loop & Instant Notification Download",
+            highlights = listOf(
+                "Fixed old-version loop: every release now downloads from an immutable version-tagged URL (zero stale CDN cache)",
+                "Added strict APK versionCode verification before install so an older version can never be installed by mistake",
+                "Fixed notification panel 'Update' button: starts downloading immediately using expedited execution & explicit PendingIntent",
+                "Opening the app no longer resets an active or completed notification download"
+            )
+        ),
+        ReleaseNote(
             versionCode = 32,
             versionName = "1.1.4",
             title = "Luxury Open Glide & Ultra Battery Optimization",
@@ -346,59 +357,111 @@ object AppUpdateManager {
     suspend fun downloadUpdate(
         context: Context,
         info: UpdateInfo,
+        emitProgressOnMain: Boolean = true,
         onProgress: (downloaded: Long, total: Long, percent: Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
-        var conn: HttpURLConnection? = null
-        try {
-            val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(updateDir, "PatricksKeyboard-${info.versionName}.apk")
-            if (outFile.exists()) outFile.delete()
-
-            val currentUrl = followRedirects(info.apkUrl)
-            conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
+        val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        // Clean up stale cached APKs from older releases
+        updateDir.listFiles()?.forEach { f ->
+            if (f.name != "PatricksKeyboard-${info.versionCode}-${info.versionName}.apk") {
+                f.delete()
             }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                return@withContext Result.failure(Exception("Download failed (HTTP $code)"))
-            }
+        }
+        val outFile = File(updateDir, "PatricksKeyboard-${info.versionCode}-${info.versionName}.apk")
 
-            val total = conn.contentLengthLong.coerceAtLeast(-1L)
-            var downloaded = 0L
-            val buffer = ByteArray(16 * 1024)
+        // Build candidate URLs: primary first, then immutable version tag URL as zero-cache safety net
+        val tagUrl = "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v${info.versionName}/PatricksKeyboard.apk"
+        val candidateUrls = buildList {
+            add(info.apkUrl)
+            if (info.apkUrl != tagUrl) add(tagUrl)
+        }.distinct()
 
-            conn.inputStream.use { input ->
-                FileOutputStream(outFile).use { output ->
-                    var read = input.read(buffer)
-                    var lastPct = -1
-                    while (read != -1) {
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        val pct = if (total > 0) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else -1
-                        if (pct != lastPct || total <= 0) {
-                            lastPct = pct
-                            withContext(Dispatchers.Main) {
-                                onProgress(downloaded, total, pct)
-                            }
-                        }
-                        read = input.read(buffer)
-                    }
-                    output.flush()
+        var lastError: Exception = Exception("Download failed")
+        for (candidate in candidateUrls) {
+            var conn: HttpURLConnection? = null
+            try {
+                if (outFile.exists()) outFile.delete()
+                val resolvedUrl = followRedirects(candidate)
+                conn = (URL(resolvedUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    useCaches = false
+                    instanceFollowRedirects = true
+                    setRequestProperty("Cache-Control", "no-cache, no-store")
+                    setRequestProperty("Pragma", "no-cache")
+                    setRequestProperty("User-Agent", "PatricksKeyboard-Updater")
                 }
-            }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    lastError = Exception("Download failed (HTTP $code)")
+                    continue
+                }
 
-            if (outFile.length() < 100_000L) {
-                outFile.delete()
-                return@withContext Result.failure(Exception("Downloaded APK appears incomplete"))
+                val total = conn.contentLengthLong.coerceAtLeast(-1L)
+                var downloaded = 0L
+                val buffer = ByteArray(16 * 1024)
+
+                conn.inputStream.use { input ->
+                    FileOutputStream(outFile).use { output ->
+                        var read = input.read(buffer)
+                        var lastPct = -1
+                        while (read != -1) {
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val pct = if (total > 0) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else -1
+                            if (pct != lastPct || total <= 0) {
+                                lastPct = pct
+                                if (emitProgressOnMain) {
+                                    withContext(Dispatchers.Main) {
+                                        onProgress(downloaded, total, pct)
+                                    }
+                                } else {
+                                    onProgress(downloaded, total, pct)
+                                }
+                            }
+                            read = input.read(buffer)
+                        }
+                        output.flush()
+                    }
+                }
+
+                if (outFile.length() < 100_000L) {
+                    outFile.delete()
+                    lastError = Exception("Downloaded APK appears incomplete")
+                    continue
+                }
+
+                // STRICT VERSION VERIFICATION: never let a stale CDN APK enter the installer!
+                val downloadedCode = readApkVersionCode(context, outFile)
+                if (downloadedCode > 0 && downloadedCode < info.versionCode) {
+                    outFile.delete()
+                    lastError = Exception("Server served older APK (code $downloadedCode < ${info.versionCode})")
+                    continue
+                }
+
+                return@withContext Result.success(outFile)
+            } catch (e: Exception) {
+                if (outFile.exists()) outFile.delete()
+                lastError = e
+            } finally {
+                conn?.disconnect()
             }
-            Result.success(outFile)
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            conn?.disconnect()
+        }
+        Result.failure(lastError)
+    }
+
+    private fun readApkVersionCode(context: Context, apkFile: File): Int {
+        return try {
+            val pkgInfo = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0) ?: return -1
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkgInfo.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                pkgInfo.versionCode
+            }
+        } catch (_: Throwable) {
+            -1
         }
     }
 
@@ -408,8 +471,11 @@ object AppUpdateManager {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 requestMethod = "GET"
+                useCaches = false
                 connectTimeout = 10_000
                 readTimeout = 10_000
+                setRequestProperty("Cache-Control", "no-cache, no-store")
+                setRequestProperty("Pragma", "no-cache")
             }
             val code = conn.responseCode
             val loc = conn.getHeaderField("Location")

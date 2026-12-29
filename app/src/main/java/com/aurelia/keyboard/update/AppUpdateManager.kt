@@ -54,6 +54,15 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 34,
+            versionName = "1.1.6",
+            title = "Startup Crash Hotfix",
+            highlights = listOf(
+                "Fixed immediate crash on opening the app and keyboard (added missing ACCESS_NETWORK_STATE permission and safe guard)",
+                "Explicitly protected background update services and receivers in release builds"
+            )
+        ),
+        ReleaseNote(
             versionCode = 33,
             versionName = "1.1.5",
             title = "Fixed Update Loop & Instant Notification Download",

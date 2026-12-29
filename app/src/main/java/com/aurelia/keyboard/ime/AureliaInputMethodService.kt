@@ -162,8 +162,12 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     }
 
     private fun hasActiveNetwork(): Boolean {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
-        return cm.activeNetwork != null
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+            cm.activeNetwork != null
+        } catch (_: Throwable) {
+            true
+        }
     }
 
     private fun maybeCheckUpdateInBackground(force: Boolean = false) {

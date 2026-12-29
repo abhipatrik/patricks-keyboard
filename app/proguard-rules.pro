@@ -1,5 +1,9 @@
 -keep class com.aurelia.keyboard.ime.AureliaInputMethodService { *; }
 -keep class com.aurelia.keyboard.ui.MainActivity { *; }
+-keep class com.aurelia.keyboard.update.UpdateActionReceiver { *; }
+-keep class com.aurelia.keyboard.update.UpdateInstalledReceiver { *; }
+-keep class com.aurelia.keyboard.update.UpdateCheckJobService { *; }
+-keep class com.aurelia.keyboard.update.UpdateDownloadJobService { *; }
 -keepclassmembers class com.aurelia.keyboard.** { *; }
 -dontwarn kotlin.**
 -dontwarn kotlinx.**

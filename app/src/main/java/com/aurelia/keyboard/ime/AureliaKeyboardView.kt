@@ -189,7 +189,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
     init {
         isClickable = true
         isFocusable = false
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        setLayerType(LAYER_TYPE_NONE, null)
         rebuildLayout()
     }
 

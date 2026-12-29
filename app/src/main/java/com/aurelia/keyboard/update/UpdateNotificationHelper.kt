@@ -250,6 +250,7 @@ object UpdateNotificationHelper {
         val component = ComponentName(context, UpdateCheckJobService::class.java)
         val job = JobInfo.Builder(JOB_ID_PERIODIC_CHECK, component)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setRequiresBatteryNotLow(true)
             .setPeriodic(15 * 60 * 1000L)
             .build()
         try {

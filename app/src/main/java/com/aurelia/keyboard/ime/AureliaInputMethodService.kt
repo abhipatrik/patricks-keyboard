@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.net.ConnectivityManager
 import android.os.Build
 import android.text.InputType
 import android.text.TextUtils
@@ -23,6 +24,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.Window
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.widget.FrameLayout
@@ -105,6 +107,11 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private var lastGlideCommitted: String? = null
     private var currentHostPackage: String = ""
     private var isCheckingUpdateInBg = false
+    private var lastSuggestionSig: String? = null
+    private var lastStripSig: String? = null
+    private var isMovingCursor = false
+    private var lastWindowShownMs = 0L
+    private val luxuryEaseOut = PathInterpolator(0.16f, 1.0f, 0.30f, 1.0f)
 
     private val dp: (Float) -> Int = { value ->
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
@@ -154,11 +161,17 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         return if (ageMs <= 15 * 60_000L) text else null
     }
 
+    private fun hasActiveNetwork(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        return cm.activeNetwork != null
+    }
+
     private fun maybeCheckUpdateInBackground(force: Boolean = false) {
-        if (isCheckingUpdateInBg) return
+        if (isCheckingUpdateInBg || !hasActiveNetwork()) return
         val now = System.currentTimeMillis()
         val last = prefs.getLastUpdateCheckMs()
-        if (!force && now - last < 2 * 60 * 1000L) return
+        // Battery-friendly 10-minute throttle while typing (JobScheduler handles idle checks)
+        if (!force && now - last < 10 * 60 * 1000L) return
         isCheckingUpdateInBg = true
         prefs.setLastUpdateCheckMs(now)
         scope.launch(Dispatchers.IO) {
@@ -207,6 +220,7 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         win.setFormat(PixelFormat.TRANSPARENT)
         win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        win.setWindowAnimations(R.style.AureliaImeWindowAnimation)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             win.isNavigationBarContrastEnforced = false
         }
@@ -306,6 +320,49 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         }
         updateBottomSpacer()
         syncNavigationBarStyle()
+        playOpenEntranceAnimation()
+    }
+
+    override fun onWindowHidden() {
+        keyboardView?.animate()?.cancel()
+        stripContainer?.animate()?.cancel()
+        keyboardView?.apply { translationY = 0f; alpha = 1f }
+        stripContainer?.apply { translationY = 0f; alpha = 1f }
+        isMovingCursor = false
+        super.onWindowHidden()
+    }
+
+    private fun playOpenEntranceAnimation() {
+        val now = System.currentTimeMillis()
+        if (now - lastWindowShownMs < 180L) return
+        lastWindowShownMs = now
+
+        val kb = keyboardView
+        val strip = stripContainer
+
+        if (kb != null && kb.visibility == View.VISIBLE) {
+            kb.animate().cancel()
+            kb.translationY = dp(20f).toFloat()
+            kb.alpha = 0.72f
+            kb.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(310L)
+                .setInterpolator(luxuryEaseOut)
+                .start()
+        }
+        if (strip != null && strip.visibility == View.VISIBLE) {
+            strip.animate().cancel()
+            strip.translationY = dp(14f).toFloat()
+            strip.alpha = 0.55f
+            strip.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setStartDelay(28L)
+                .setDuration(280L)
+                .setInterpolator(luxuryEaseOut)
+                .start()
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -316,6 +373,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         clipboardOpen = false
         lastAutoOriginal = null
         lastAutoCorrected = null
+        lastSuggestionSig = null
+        lastStripSig = null
         prefs.pruneClipboard(settings.clipboardRetentionMinutes)
         captureCurrentClipboard()
         renderEmojiHost()
@@ -376,7 +435,9 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        updateSuggestions()
+        if (!isMovingCursor) {
+            updateSuggestions()
+        }
     }
 
     private fun computeBottomSpacerPx(): Int {
@@ -461,22 +522,28 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         keyboardView?.applyConfig(theme, settings)
         updateBottomSpacer()
         syncNavigationBarStyle()
+        lastStripSig = null
         renderSuggestionStrip()
         if (emojiOpen || clipboardOpen) renderEmojiHost()
     }
 
     private fun renderSuggestionStrip() {
         val strip = stripContainer ?: return
+        val stripHeightDp = settings.suggestionStripHeightDp
+        val pasteText = activePasteChipText
+        val items = currentSuggestions.take(3)
+        val sig = "${theme.id}|$stripHeightDp|${settings.showSuggestionStrip}|$isEmailField|${pasteText.orEmpty()}|${items.joinToString("\u0001")}"
+        if (sig == lastStripSig) return
+        lastStripSig = sig
+
         strip.removeAllViews()
         strip.visibility = if (settings.showSuggestionStrip) View.VISIBLE else View.GONE
         if (!settings.showSuggestionStrip) return
 
-        val stripHeightDp = settings.suggestionStripHeightDp
         val dividerHeightPx = dp((stripHeightDp * 0.52f).coerceIn(10f, 22f))
         val primarySp = (14.5f + (stripHeightDp - 34f) * 0.14f).coerceIn(11f, 17.5f)
         val secondarySp = (primarySp - 1.0f).coerceAtLeast(10.5f)
 
-        val pasteText = activePasteChipText
         if (!pasteText.isNullOrBlank()) {
             // Sleek one-tap paste chip centered inside the clean suggestion strip
             val chip = LinearLayout(this).apply {
@@ -528,7 +595,6 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         }
 
         strip.gravity = Gravity.CENTER_VERTICAL
-        val items = currentSuggestions.take(3)
         if (items.isEmpty()) return // Pure blank strip when text box is blank!
 
         items.forEachIndexed { idx, word ->
@@ -1190,6 +1256,9 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private fun updateSuggestions() {
         val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString() ?: ""
         val freshClip = getFreshPasteClip()
+        val sugSig = "$isNumericField|$isEmailField|${settings.smartPredictions}|${freshClip.orEmpty()}|$before"
+        if (sugSig == lastSuggestionSig) return
+        lastSuggestionSig = sugSig
 
         // 1. Numeric / Phone / Decimal keypad: blank strip, or one-tap paste chip if blank & recently copied
         if (isNumericField) {

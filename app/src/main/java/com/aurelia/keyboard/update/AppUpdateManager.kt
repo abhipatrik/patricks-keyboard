@@ -54,6 +54,19 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 32,
+            versionName = "1.1.4",
+            title = "Luxury Open Glide & Ultra Battery Optimization",
+            highlights = listOf(
+                "Silky-smooth luxury keyboard open & close glide animation with custom quintic-out deceleration curve",
+                "Synchronized staggered micro-lift entrance on key grid and suggestion strip (zero jank at 60/120Hz)",
+                "RAM-cached personal words, bigrams, trigrams & clipboard history — eliminates per-keystroke disk and JSON parsing",
+                "Smart suggestion & strip deduplication skips duplicate prediction work and unnecessary view rebuilds",
+                "Battery-aware networking: offline guard + 10-minute typing check throttle + requires-battery-not-low background job",
+                "Optimized GPU DisplayList rendering & lighter audio mixer footprint with zero changes to features or visual feel"
+            )
+        ),
+        ReleaseNote(
             versionCode = 31,
             versionName = "1.1.3",
             title = "Key Sound Cleanup & Zero-Cache Update Checks",

@@ -1,6 +1,6 @@
 {
-  "versionCode": 31,
-  "versionName": "1.1.3",
+  "versionCode": 32,
+  "versionName": "1.1.4",
   "apkUrl": "https://github.com/abhipatrik/patricks-keyboard/raw/main/PatricksKeyboard.apk",
-  "changelog": "• Clean 'Key Sound' naming and original wording across every screen and label\n• Zero-cache update check via GitHub Contents API (automatic raw fallback) to eliminate the ~5-minute CDN delay\n• Added repository push workflow (.github/workflows/push-update.yml) ready for instant push notifications once Firebase is linked"
+  "changelog": "• Silky-smooth luxury keyboard open & close glide animation with custom quintic-out deceleration curve\n• Synchronized staggered micro-lift entrance on key grid and suggestion strip (zero jank at 60/120Hz)\n• RAM-cached personal words, bigrams, trigrams & clipboard history — eliminates per-keystroke disk and JSON parsing\n• Smart suggestion & strip deduplication skips duplicate prediction work and unnecessary view rebuilds\n• Battery-aware networking: offline guard + 10-minute typing check throttle + requires-battery-not-low background job\n• Optimized GPU DisplayList rendering & lighter audio mixer footprint with zero changes to features or visual feel"
 }

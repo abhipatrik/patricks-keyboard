@@ -154,48 +154,99 @@ class AureliaPreferences(context: Context) {
         }
     }
 
-    // === Adaptive Personal Word / Bigram / Trigram Learning ===
+    // === Adaptive Personal Word / Bigram / Trigram Learning (RAM-cached for ultra-low CPU & battery) ===
 
-    fun getPersonalWords(): Map<String, Int> {
-        val raw = prefs.getStringSet(KEY_PERSONAL_WORDS, emptySet()) ?: emptySet()
-        val result = mutableMapOf<String, Int>()
-        for (entry in raw) {
-            val parts = entry.split(':')
-            if (parts.size == 2) {
-                result[parts[0]] = parts[1].toIntOrNull() ?: 1
+    @Volatile
+    private var personalWordsCache: MutableMap<String, Int>? = null
+    @Volatile
+    private var userBigramsCache: MutableMap<String, Int>? = null
+    @Volatile
+    private var userTrigramsCache: MutableMap<String, Int>? = null
+    @Volatile
+    private var clipboardCache: List<ClipboardItem>? = null
+
+    private fun ensurePersonalWords(): MutableMap<String, Int> {
+        personalWordsCache?.let { return it }
+        synchronized(this) {
+            personalWordsCache?.let { return it }
+            val raw = prefs.getStringSet(KEY_PERSONAL_WORDS, emptySet()) ?: emptySet()
+            val result = HashMap<String, Int>(raw.size + 8)
+            for (entry in raw) {
+                val parts = entry.split(':')
+                if (parts.size == 2) {
+                    result[parts[0]] = parts[1].toIntOrNull() ?: 1
+                }
             }
+            personalWordsCache = result
+            return result
         }
-        return result
     }
+
+    private fun ensureUserBigrams(): MutableMap<String, Int> {
+        userBigramsCache?.let { return it }
+        synchronized(this) {
+            userBigramsCache?.let { return it }
+            val raw = prefs.getStringSet(KEY_USER_BIGRAMS, emptySet()) ?: emptySet()
+            val map = HashMap<String, Int>(raw.size + 8)
+            for (entry in raw) {
+                val colon = entry.lastIndexOf(':')
+                if (colon > 0) {
+                    map[entry.substring(0, colon)] = entry.substring(colon + 1).toIntOrNull() ?: 1
+                }
+            }
+            userBigramsCache = map
+            return map
+        }
+    }
+
+    private fun ensureUserTrigrams(): MutableMap<String, Int> {
+        userTrigramsCache?.let { return it }
+        synchronized(this) {
+            userTrigramsCache?.let { return it }
+            val raw = prefs.getStringSet(KEY_USER_TRIGRAMS, emptySet()) ?: emptySet()
+            val map = HashMap<String, Int>(raw.size + 8)
+            for (entry in raw) {
+                val colon = entry.lastIndexOf(':')
+                if (colon > 0) {
+                    map[entry.substring(0, colon)] = entry.substring(colon + 1).toIntOrNull() ?: 1
+                }
+            }
+            userTrigramsCache = map
+            return map
+        }
+    }
+
+    fun getPersonalWords(): Map<String, Int> = ensurePersonalWords()
 
     fun recordPersonalWord(word: String) {
         val clean = word.lowercase().trim()
         if (clean.length < 2 || !clean.all { it.isLetter() || it == '\'' }) return
-        val current = getPersonalWords().toMutableMap()
-        current[clean] = (current[clean] ?: 0) + 1
-        val trimmed = current.entries
-            .sortedByDescending { it.value }
-            .take(600)
-            .map { "${it.key}:${it.value}" }
-            .toSet()
-        prefs.edit().putStringSet(KEY_PERSONAL_WORDS, trimmed).apply()
+        synchronized(this) {
+            val current = ensurePersonalWords()
+            current[clean] = (current[clean] ?: 0) + 1
+            val trimmed = current.entries
+                .sortedByDescending { it.value }
+                .take(600)
+            if (current.size > 600) {
+                current.clear()
+                trimmed.forEach { current[it.key] = it.value }
+            }
+            prefs.edit().putStringSet(KEY_PERSONAL_WORDS, trimmed.map { "${it.key}:${it.value}" }.toSet()).apply()
+        }
     }
 
     fun getUserBigramPredictions(previousWord: String): List<String> {
         val prev = previousWord.lowercase().trim().trimEnd('.', ',', '!', '?', ';', ':')
         if (prev.length < 2) return emptyList()
-        val raw = prefs.getStringSet(KEY_USER_BIGRAMS, emptySet()) ?: emptySet()
+        val map = ensureUserBigrams()
+        if (map.isEmpty()) return emptyList()
         val prefix = "$prev>"
         val hits = ArrayList<Pair<String, Int>>(6)
-        for (entry in raw) {
-            if (!entry.startsWith(prefix)) continue
-            val rest = entry.substring(prefix.length)
-            val colon = rest.indexOf(':')
-            if (colon <= 0) continue
-            val word = rest.substring(0, colon)
-            val count = rest.substring(colon + 1).toIntOrNull() ?: 1
-            hits.add(word to count)
+        for ((k, count) in map) {
+            if (!k.startsWith(prefix)) continue
+            hits.add(k.substring(prefix.length) to count)
         }
+        if (hits.isEmpty()) return emptyList()
         return hits.sortedByDescending { it.second }.map { it.first }.take(4)
     }
 
@@ -205,40 +256,34 @@ class AureliaPreferences(context: Context) {
         if (p.length < 2 || n.length < 2) return
         if (!p.all { it.isLetter() || it == '\'' } || !n.all { it.isLetter() || it == '\'' }) return
 
-        val raw = prefs.getStringSet(KEY_USER_BIGRAMS, emptySet()) ?: emptySet()
-        val map = HashMap<String, Int>(raw.size + 4)
-        for (entry in raw) {
-            val colon = entry.lastIndexOf(':')
-            if (colon > 0) {
-                map[entry.substring(0, colon)] = entry.substring(colon + 1).toIntOrNull() ?: 1
+        synchronized(this) {
+            val map = ensureUserBigrams()
+            val key = "$p>$n"
+            map[key] = (map[key] ?: 0) + 1
+            val trimmed = map.entries
+                .sortedByDescending { it.value }
+                .take(500)
+            if (map.size > 500) {
+                map.clear()
+                trimmed.forEach { map[it.key] = it.value }
             }
+            prefs.edit().putStringSet(KEY_USER_BIGRAMS, trimmed.map { "${it.key}:${it.value}" }.toSet()).apply()
         }
-        val key = "$p>$n"
-        map[key] = (map[key] ?: 0) + 1
-        val trimmed = map.entries
-            .sortedByDescending { it.value }
-            .take(500)
-            .map { "${it.key}:${it.value}" }
-            .toSet()
-        prefs.edit().putStringSet(KEY_USER_BIGRAMS, trimmed).apply()
     }
 
     fun getUserTrigramPredictions(twoWordsBack: String, previousWord: String): List<String> {
         val p2 = twoWordsBack.lowercase().trim().trimEnd('.', ',', '!', '?', ';', ':')
         val p1 = previousWord.lowercase().trim().trimEnd('.', ',', '!', '?', ';', ':')
         if (p2.length < 2 || p1.length < 2) return emptyList()
-        val raw = prefs.getStringSet(KEY_USER_TRIGRAMS, emptySet()) ?: emptySet()
+        val map = ensureUserTrigrams()
+        if (map.isEmpty()) return emptyList()
         val prefix = "$p2 $p1>"
         val hits = ArrayList<Pair<String, Int>>(6)
-        for (entry in raw) {
-            if (!entry.startsWith(prefix)) continue
-            val rest = entry.substring(prefix.length)
-            val colon = rest.indexOf(':')
-            if (colon <= 0) continue
-            val word = rest.substring(0, colon)
-            val count = rest.substring(colon + 1).toIntOrNull() ?: 1
-            hits.add(word to count)
+        for ((k, count) in map) {
+            if (!k.startsWith(prefix)) continue
+            hits.add(k.substring(prefix.length) to count)
         }
+        if (hits.isEmpty()) return emptyList()
         return hits.sortedByDescending { it.second }.map { it.first }.take(4)
     }
 
@@ -252,46 +297,59 @@ class AureliaPreferences(context: Context) {
             !n.all { it.isLetter() || it == '\'' }
         ) return
 
-        val raw = prefs.getStringSet(KEY_USER_TRIGRAMS, emptySet()) ?: emptySet()
-        val map = HashMap<String, Int>(raw.size + 4)
-        for (entry in raw) {
-            val colon = entry.lastIndexOf(':')
-            if (colon > 0) {
-                map[entry.substring(0, colon)] = entry.substring(colon + 1).toIntOrNull() ?: 1
+        synchronized(this) {
+            val map = ensureUserTrigrams()
+            val key = "$p2 $p1>$n"
+            map[key] = (map[key] ?: 0) + 1
+            val trimmed = map.entries
+                .sortedByDescending { it.value }
+                .take(500)
+            if (map.size > 500) {
+                map.clear()
+                trimmed.forEach { map[it.key] = it.value }
             }
+            prefs.edit().putStringSet(KEY_USER_TRIGRAMS, trimmed.map { "${it.key}:${it.value}" }.toSet()).apply()
         }
-        val key = "$p2 $p1>$n"
-        map[key] = (map[key] ?: 0) + 1
-        val trimmed = map.entries
-            .sortedByDescending { it.value }
-            .take(500)
-            .map { "${it.key}:${it.value}" }
-            .toSet()
-        prefs.edit().putStringSet(KEY_USER_TRIGRAMS, trimmed).apply()
     }
 
-    // === Inbuilt Clipboard History with Auto-Delete Retention ===
+    // === Inbuilt Clipboard History with Auto-Delete Retention (RAM-cached) ===
+
+    private fun loadClipboardItemsRaw(): List<ClipboardItem> {
+        clipboardCache?.let { return it }
+        synchronized(this) {
+            clipboardCache?.let { return it }
+            val raw = prefs.getString(KEY_CLIPBOARD_ITEMS, null)
+            if (raw == null) {
+                clipboardCache = emptyList()
+                return emptyList()
+            }
+            val parsed = ArrayList<ClipboardItem>()
+            try {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val text = obj.optString("text", "")
+                    if (text.isBlank()) continue
+                    parsed.add(
+                        ClipboardItem(
+                            text = text,
+                            timestampMs = obj.optLong("ts", 0L),
+                            pinned = obj.optBoolean("pinned", false)
+                        )
+                    )
+                }
+            } catch (_: Throwable) {
+                clipboardCache = emptyList()
+                return emptyList()
+            }
+            clipboardCache = parsed
+            return parsed
+        }
+    }
 
     fun getClipboardItems(): List<ClipboardItem> {
-        val raw = prefs.getString(KEY_CLIPBOARD_ITEMS, null) ?: return emptyList()
-        val parsed = ArrayList<ClipboardItem>()
-        try {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val text = obj.optString("text", "")
-                if (text.isBlank()) continue
-                parsed.add(
-                    ClipboardItem(
-                        text = text,
-                        timestampMs = obj.optLong("ts", 0L),
-                        pinned = obj.optBoolean("pinned", false)
-                    )
-                )
-            }
-        } catch (_: Throwable) {
-            return emptyList()
-        }
+        val parsed = loadClipboardItemsRaw()
+        if (parsed.isEmpty()) return emptyList()
         val retention = current().clipboardRetentionMinutes
         val kept = filterValidClips(parsed, retention)
         if (kept.size != parsed.size) {
@@ -332,25 +390,8 @@ class AureliaPreferences(context: Context) {
     }
 
     fun pruneClipboard(retentionMinutes: Int = current().clipboardRetentionMinutes) {
-        val raw = prefs.getString(KEY_CLIPBOARD_ITEMS, null) ?: return
-        val parsed = ArrayList<ClipboardItem>()
-        try {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val text = obj.optString("text", "")
-                if (text.isBlank()) continue
-                parsed.add(
-                    ClipboardItem(
-                        text = text,
-                        timestampMs = obj.optLong("ts", 0L),
-                        pinned = obj.optBoolean("pinned", false)
-                    )
-                )
-            }
-        } catch (_: Throwable) {
-            return
-        }
+        val parsed = loadClipboardItemsRaw()
+        if (parsed.isEmpty()) return
         val kept = filterValidClips(parsed, retentionMinutes)
         if (kept.size != parsed.size) {
             persistClipboardItems(kept)
@@ -364,6 +405,7 @@ class AureliaPreferences(context: Context) {
     }
 
     private fun persistClipboardItems(items: List<ClipboardItem>) {
+        clipboardCache = items
         val arr = JSONArray()
         for (item in items) {
             arr.put(

@@ -177,6 +177,20 @@ object AureliaThemes {
         text = 0xFFF4F6FA, hint = 0xFF99A3B8, accent = 0xFF60A5FA, accentText = 0xFF0A1220, glideEnd = 0xFF93C5FD,
         studioBg = 0xFF0B0E14, studioCard = 0xFF141821
     )
+    private val ALABASTER_PEARL_DARK = flatTheme(
+        id = "alabaster_pearl_adaptive", name = "Alabaster Adaptive", subtitle = "Alabaster · Dark",
+        category = ThemeCategory.ADAPTIVE, isLight = false, isDynamic = true,
+        tray = 0xFF15171C, key = 0xFF2B2F38, keyPress = 0xFF3C424F, mod = 0xFF1F222A, modPress = 0xFF2E333F,
+        text = 0xFFF5F7FA, hint = 0xFF98A1B3, accent = 0xFF3B82F6, accentText = 0xFFFFFFFF, glideEnd = 0xFF93C5FD,
+        studioBg = 0xFF0D0F14, studioCard = 0xFF161921
+    )
+    val ALABASTER_PEARL_ADAPTIVE = flatTheme(
+        id = "alabaster_pearl_adaptive", name = "Alabaster Adaptive", subtitle = "Alabaster · Light & Dark",
+        category = ThemeCategory.ADAPTIVE, isLight = true, isDynamic = true,
+        tray = 0xFFECEDF1, key = 0xFFFFFFFF, keyPress = 0xFFDCDFE7, mod = 0xFFD5D8E0, modPress = 0xFFC5C9D4,
+        text = 0xFF14161B, hint = 0xFF68707E, accent = 0xFF0A66FF, accentText = 0xFFFFFFFF, glideEnd = 0xFF60A5FA,
+        studioBg = 0xFFF5F6F8, studioCard = 0xFFFFFFFF
+    )
     val MATERIAL_OCEAN = flatTheme(
         id = "material_ocean", name = "Dynamic Ocean", subtitle = "Tonal coastal blue",
         category = ThemeCategory.ADAPTIVE, isLight = false,
@@ -349,7 +363,7 @@ object AureliaThemes {
 
     val ALL: List<AureliaThemeSpec> = listOf(
         // Adaptive
-        SYSTEM_ADAPTIVE, MATERIAL_OCEAN, MATERIAL_SAGE, MATERIAL_ROSE,
+        SYSTEM_ADAPTIVE, ALABASTER_PEARL_ADAPTIVE, MATERIAL_OCEAN, MATERIAL_SAGE, MATERIAL_ROSE,
         // Minimal
         ALABASTER_PEARL, PURE_SNOW, WARM_LINEN, MIST_GRAY, BLUSH_SAND,
         // Dark
@@ -365,8 +379,9 @@ object AureliaThemes {
     fun byId(id: String?): AureliaThemeSpec = ALL.firstOrNull { it.id == id } ?: SYSTEM_ADAPTIVE
 
     /**
-     * Resolves a theme dynamically using Android 12+ Material You wallpaper colors & system Light/Dark
-     * mode whenever the user chooses "System Adaptive".
+     * Resolves adaptive themes dynamically:
+     * - "Alabaster Adaptive" switches strictly between Alabaster Pearl Light and Dark (no wallpaper tinting).
+     * - "System Adaptive" uses Android 12+ wallpaper colors & system Light/Dark mode.
      */
     fun resolve(id: String?, context: Context): AureliaThemeSpec {
         val base = byId(id)
@@ -374,6 +389,20 @@ object AureliaThemes {
 
         val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
+
+        if (base.id == ALABASTER_PEARL_ADAPTIVE.id) {
+            return if (isDark) {
+                ALABASTER_PEARL_DARK
+            } else {
+                ALABASTER_PEARL.copy(
+                    id = ALABASTER_PEARL_ADAPTIVE.id,
+                    displayName = "Alabaster Adaptive",
+                    subtitle = "Alabaster · Light",
+                    category = ThemeCategory.ADAPTIVE,
+                    isDynamicAdaptive = true
+                )
+            }
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             return try {

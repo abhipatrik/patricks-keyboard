@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
@@ -1493,6 +1494,15 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             idx--
         }
         return before.substring(idx + 1)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val resolved = AureliaThemes.resolve(settings.themeId, this)
+        if (resolved != theme) {
+            theme = resolved
+            refreshVisuals()
+        }
     }
 
     override fun onDestroy() {

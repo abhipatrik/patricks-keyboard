@@ -54,6 +54,15 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 40,
+            versionName = "1.2.2",
+            title = "Alabaster Adaptive Light & Dark Theme",
+            highlights = listOf(
+                "Added Alabaster Adaptive under the Adaptive category — automatically switches strictly between crisp Alabaster Pearl Light and a matching slate-dark Alabaster Pearl Dark palette (without wallpaper color tinting)",
+                "Added instant live Light/Dark mode detection inside both the keyboard service and settings app when toggling system dark mode"
+            )
+        ),
+        ReleaseNote(
             versionCode = 39,
             versionName = "1.2.1",
             title = "New Frosted Glassmorphism App Icon",

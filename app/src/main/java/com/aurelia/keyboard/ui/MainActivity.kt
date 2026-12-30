@@ -84,6 +84,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -176,11 +177,12 @@ private fun PatricksKeyboardStudio(
     pendingInstallApk: MutableStateFlow<Pair<UpdateInfo, File>?>
 ) {
     val context = LocalContext.current
+    val uiMode = LocalConfiguration.current.uiMode
     val hostView = LocalView.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     val settings by prefs.settings.collectAsState()
-    val activeTheme = remember(settings.themeId, context.resources.configuration.uiMode) {
+    val activeTheme = remember(settings.themeId, uiMode) {
         AureliaThemes.resolve(settings.themeId, context)
     }
     val tactile = remember(context) { TactileFeedbackEngine(context) }
@@ -622,7 +624,7 @@ private fun PatricksKeyboardStudio(
                                 }
                             }
                         }
-                        val categoryThemes = remember(selectedCategory, context.resources.configuration.uiMode) {
+                        val categoryThemes = remember(selectedCategory, uiMode) {
                             AureliaThemes.byCategory(selectedCategory).map { spec ->
                                 if (spec.isDynamicAdaptive) AureliaThemes.resolve(spec.id, context) else spec
                             }

@@ -1,6 +1,6 @@
 {
-  "versionCode": 38,
-  "versionName": "1.2.0",
-  "apkUrl": "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v1.2.0/PatricksKeyboard.apk",
-  "changelog": "• Intelligent Enter key: inserts new line in chats, AI prompts, notes & multi-line apps (never hides keyboard), while video, payment, search & form apps execute Search / Done / Send / Go with matching icons and auto-hide keyboard\n• Added a dedicated 3×3 Number Keypad switcher button on the special characters screen (tap to open clean Number Pad, tap ABC to return)\n• Smart Gesture vs 3-Button navigation detection: gives Gesture Nav phones comfortable thumb lift even on first install while keeping 3-Button & OEM chin bars tight with zero extra slab"
+  "versionCode": 39,
+  "versionName": "1.2.1",
+  "apkUrl": "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v1.2.1/PatricksKeyboard.apk",
+  "changelog": "• Redesigned Patrick's Keyboard app icon in a clean frosted glassmorphism style with royal cobalt depth, Gaussian-blurred glass refraction, crisp white keys, and pure white adaptive background\n• Engineered strictly inside the Android adaptive safe zone so circle, squircle, and teardrop launchers display the icon cleanly with zero clipping\n• Updated all legacy launcher densities (mdpi through xxxhdpi) for sharp visuals at every screen size"
 }

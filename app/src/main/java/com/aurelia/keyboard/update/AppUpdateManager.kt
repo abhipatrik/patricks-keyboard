@@ -54,6 +54,16 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 39,
+            versionName = "1.2.1",
+            title = "New Frosted Glassmorphism App Icon",
+            highlights = listOf(
+                "Redesigned Patrick's Keyboard app icon in a clean frosted glassmorphism style with royal cobalt depth, Gaussian-blurred glass refraction, crisp white keys, and pure white adaptive background",
+                "Engineered strictly inside the Android adaptive safe zone so circle, squircle, and teardrop launchers display the icon cleanly with zero clipping",
+                "Updated all legacy launcher densities (mdpi through xxxhdpi) for sharp visuals at every screen size"
+            )
+        ),
+        ReleaseNote(
             versionCode = 38,
             versionName = "1.2.0",
             title = "Smart Context Enter, Number Pad Switch & Nav-Mode Auto Lift",

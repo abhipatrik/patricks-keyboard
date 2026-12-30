@@ -54,6 +54,16 @@ object AppUpdateManager {
 
     val RECENT_RELEASE_NOTES: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 38,
+            versionName = "1.2.0",
+            title = "Smart Context Enter, Number Pad Switch & Nav-Mode Auto Lift",
+            highlights = listOf(
+                "Intelligent Enter key: inserts new line in chats, AI prompts, notes & multi-line apps (never hides keyboard), while video, payment, search & form apps execute Search / Done / Send / Go with matching icons and auto-hide keyboard",
+                "Added a dedicated 3×3 Number Keypad switcher button on the special characters screen (tap to open clean Number Pad, tap ABC to return)",
+                "Smart Gesture vs 3-Button navigation detection: gives Gesture Nav phones comfortable thumb lift even on first install while keeping 3-Button & OEM chin bars tight with zero extra slab"
+            )
+        ),
+        ReleaseNote(
             versionCode = 37,
             versionName = "1.1.9",
             title = "Smart Bottom Padding & Adaptive Height Across All Phones",

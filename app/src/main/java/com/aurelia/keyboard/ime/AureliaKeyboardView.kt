@@ -460,12 +460,16 @@ class AureliaKeyboardView(context: Context) : View(context) {
                     modTextPaint.letterSpacing = 0f
                 }
             }
-            KeyKind.RETURN -> drawReturnIcon(canvas, cx, cy, glyphAlpha)
+            KeyKind.RETURN -> drawReturnIcon(canvas, cx, cy, glyphAlpha, key.label)
             KeyKind.MODE_SWITCH -> {
-                modTextPaint.textSize = dp(if (isNumPad) 13.5f else 12.6f)
-                modTextPaint.color = (theme.modText and 0x00FFFFFF) or (glyphAlpha shl 24)
-                val fm = modTextPaint.fontMetrics
-                canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
+                if (key.id == "mode_numpad") {
+                    drawNumpadIcon(canvas, cx, cy, glyphAlpha)
+                } else {
+                    modTextPaint.textSize = dp(if (isNumPad) 13.5f else 12.6f)
+                    modTextPaint.color = (theme.modText and 0x00FFFFFF) or (glyphAlpha shl 24)
+                    val fm = modTextPaint.fontMetrics
+                    canvas.drawText(key.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, modTextPaint)
+                }
             }
             else -> {
                 val baseTextSize = when {
@@ -545,28 +549,78 @@ class AureliaKeyboardView(context: Context) : View(context) {
         canvas.drawArc(tempRect, 20f, 140f, false, iconPaint)
     }
 
-    private fun drawReturnIcon(canvas: Canvas, cx: Float, cy: Float, alpha: Int) {
+    private fun drawNumpadIcon(canvas: Canvas, cx: Float, cy: Float, alpha: Int) {
+        val color = (theme.modText and 0x00FFFFFF) or (alpha shl 24)
+        iconFillPaint.color = color
+        val step = dp(4.7f)
+        val dotR = dp(1.55f)
+        for (ry in -1..1) {
+            for (rx in -1..1) {
+                canvas.drawCircle(cx + rx * step, cy + ry * step, dotR, iconFillPaint)
+            }
+        }
+    }
+
+    private fun drawReturnIcon(canvas: Canvas, cx: Float, cy: Float, alpha: Int, actionLabel: String) {
         val color = (theme.accentText and 0x00FFFFFF) or (alpha shl 24)
         iconPaint.color = color
         iconPaint.strokeWidth = dp(1.85f)
 
-        val leftX = cx - dp(7.6f)
-        val rightX = cx + dp(7.6f)
-        val topY = cy - dp(5.2f)
-        val botY = cy + dp(1.4f)
-        val head = dp(3.8f)
+        when (actionLabel) {
+            "search" -> {
+                val r = dp(5.4f)
+                val ox = cx - dp(1.8f)
+                val oy = cy - dp(1.8f)
+                canvas.drawCircle(ox, oy, r, iconPaint)
+                canvas.drawLine(ox + r * 0.72f, oy + r * 0.72f, ox + r + dp(4.4f), oy + r + dp(4.4f), iconPaint)
+            }
+            "done" -> {
+                tempPath.reset()
+                tempPath.moveTo(cx - dp(6.8f), cy + dp(0.4f))
+                tempPath.lineTo(cx - dp(1.8f), cy + dp(5.4f))
+                tempPath.lineTo(cx + dp(7.0f), cy - dp(4.6f))
+                canvas.drawPath(tempPath, iconPaint)
+            }
+            "send" -> {
+                tempPath.reset()
+                tempPath.moveTo(cx - dp(7.4f), cy - dp(5.8f))
+                tempPath.lineTo(cx + dp(7.8f), cy)
+                tempPath.lineTo(cx - dp(7.4f), cy + dp(5.8f))
+                tempPath.lineTo(cx - dp(4.4f), cy)
+                tempPath.close()
+                canvas.drawPath(tempPath, iconPaint)
+            }
+            "go", "next" -> {
+                val leftX = cx - dp(7.0f)
+                val rightX = cx + dp(7.0f)
+                val head = dp(4.4f)
+                canvas.drawLine(leftX, cy, rightX, cy, iconPaint)
+                tempPath.reset()
+                tempPath.moveTo(rightX - head, cy - head)
+                tempPath.lineTo(rightX, cy)
+                tempPath.lineTo(rightX - head, cy + head)
+                canvas.drawPath(tempPath, iconPaint)
+            }
+            else -> {
+                val leftX = cx - dp(7.6f)
+                val rightX = cx + dp(7.6f)
+                val topY = cy - dp(5.2f)
+                val botY = cy + dp(1.4f)
+                val head = dp(3.8f)
 
-        tempPath.reset()
-        tempPath.moveTo(rightX, topY)
-        tempPath.lineTo(rightX, botY)
-        tempPath.lineTo(leftX, botY)
-        canvas.drawPath(tempPath, iconPaint)
+                tempPath.reset()
+                tempPath.moveTo(rightX, topY)
+                tempPath.lineTo(rightX, botY)
+                tempPath.lineTo(leftX, botY)
+                canvas.drawPath(tempPath, iconPaint)
 
-        tempPath.reset()
-        tempPath.moveTo(leftX + head, botY - head)
-        tempPath.lineTo(leftX, botY)
-        tempPath.lineTo(leftX + head, botY + head)
-        canvas.drawPath(tempPath, iconPaint)
+                tempPath.reset()
+                tempPath.moveTo(leftX + head, botY - head)
+                tempPath.lineTo(leftX, botY)
+                tempPath.lineTo(leftX + head, botY + head)
+                canvas.drawPath(tempPath, iconPaint)
+            }
+        }
     }
 
     private fun drawGlideRibbon(canvas: Canvas, now: Long) {
@@ -1190,6 +1244,7 @@ class AureliaKeyboardView(context: Context) : View(context) {
                 val nextMode = when (key.id) {
                     "mode_sym" -> KeyboardMode.SYMBOLS
                     "mode_ext" -> KeyboardMode.SYMBOLS_EXT
+                    "mode_numpad" -> KeyboardMode.NUMBER_PAD
                     else -> KeyboardMode.ALPHA
                 }
                 setMode(nextMode)

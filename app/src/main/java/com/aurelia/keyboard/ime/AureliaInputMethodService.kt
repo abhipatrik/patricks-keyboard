@@ -14,6 +14,7 @@ import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.net.ConnectivityManager
 import android.os.Build
+import android.provider.Settings
 import android.text.InputType
 import android.text.TextUtils
 import android.util.TypedValue
@@ -100,7 +101,9 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
     private var keyboardView: AureliaKeyboardView? = null
     private var bottomSpacer: View? = null
     private var detectedBottomInsetPx: Int = 0
+    private var detectedMandatoryBottomPx: Int = 0
     private var currentActionId: Int = EditorInfo.IME_ACTION_NONE
+    private var shouldEnterInsertNewLine: Boolean = true
     private var lastCommittedSpaceFromSuggestion = false
     private var lastAutoOriginal: String? = null
     private var lastAutoCorrected: String? = null
@@ -119,6 +122,18 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
     private fun isWhatsAppHost(): Boolean =
         currentHostPackage == "com.whatsapp" || currentHostPackage == "com.whatsapp.w4b"
+
+    private fun isChatOrPromptOrNotesApp(pkg: String): Boolean {
+        if (pkg.isEmpty()) return false
+        return pkg in CHAT_PROMPT_NOTES_PACKAGES ||
+            pkg.contains("whatsapp") ||
+            pkg.contains("telegram") ||
+            pkg.contains("messenger") ||
+            pkg.contains("chatgpt") ||
+            pkg.contains("claude") ||
+            pkg.contains("perplexity") ||
+            pkg.contains("notes")
+    }
 
     private fun currentTopCornerRadiusPx(): Int =
         if (isWhatsAppHost()) 0 else dp(24f)
@@ -296,9 +311,11 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val mandatory = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
             v.setPadding(maxOf(nav.left, cutout.left), 0, maxOf(nav.right, cutout.right), 0)
             detectedBottomInsetPx = nav.bottom
+            detectedMandatoryBottomPx = mandatory.bottom
             updateBottomSpacer()
             v.post { updateBottomSpacer() }
             insets
@@ -319,7 +336,9 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             ViewCompat.requestApplyInsets(root)
             ViewCompat.getRootWindowInsets(root)?.let { insets ->
                 val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+                val mandatory = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())
                 detectedBottomInsetPx = nav.bottom
+                detectedMandatoryBottomPx = mandatory.bottom
             }
             root.post { updateBottomSpacer() }
         }
@@ -422,9 +441,13 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         maybeCheckUpdateInBackground()
 
         val inputType = info?.inputType ?: 0
+        val imeOptions = info?.imeOptions ?: 0
         val inputClass = inputType and InputType.TYPE_MASK_CLASS
         val variation = inputType and InputType.TYPE_MASK_VARIATION
         val isDecimal = (inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL) != 0
+        val isMultiLineFlag = (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0 ||
+            (inputType and InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE) != 0
+        val noEnterAction = (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
 
         val targetMode = when (inputClass) {
             InputType.TYPE_CLASS_PHONE -> KeyboardMode.PHONE_PAD
@@ -446,14 +469,40 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
                 )
             )
 
-        currentActionId = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
-        val returnLabel = when (currentActionId) {
-            EditorInfo.IME_ACTION_SEND -> "send"
-            EditorInfo.IME_ACTION_SEARCH -> "search"
-            EditorInfo.IME_ACTION_GO -> "go"
-            EditorInfo.IME_ACTION_NEXT -> "next"
-            EditorInfo.IME_ACTION_DONE -> "done"
-            else -> "return"
+        currentActionId = imeOptions and EditorInfo.IME_MASK_ACTION
+        val isSearchOrGo = currentActionId == EditorInfo.IME_ACTION_SEARCH ||
+            currentActionId == EditorInfo.IME_ACTION_GO
+        val hasExplicitAction = currentActionId == EditorInfo.IME_ACTION_SEND ||
+            currentActionId == EditorInfo.IME_ACTION_DONE ||
+            currentActionId == EditorInfo.IME_ACTION_SEARCH ||
+            currentActionId == EditorInfo.IME_ACTION_GO ||
+            currentActionId == EditorInfo.IME_ACTION_NEXT ||
+            currentActionId == EditorInfo.IME_ACTION_PREVIOUS
+
+        // Intelligent Enter decision:
+        // - Always execute action on numeric/email/password/URL and Search/Go fields (even inside chat apps)
+        // - Always insert new line on multi-line fields, NO_ENTER_ACTION fields, or chat/AI-prompt/notes apps
+        // - Otherwise (video watching, payment, single-line forms, etc.) perform the app's required action
+        shouldEnterInsertNewLine = when {
+            isNumericField || isEmailField || isNoAutoCapField -> false
+            isSearchOrGo -> false
+            noEnterAction || isMultiLineFlag -> true
+            isChatOrPromptOrNotesApp(currentHostPackage) && currentActionId != EditorInfo.IME_ACTION_NEXT -> true
+            hasExplicitAction -> false
+            else -> true
+        }
+
+        val returnLabel = if (shouldEnterInsertNewLine) {
+            "return"
+        } else {
+            when (currentActionId) {
+                EditorInfo.IME_ACTION_SEND -> "send"
+                EditorInfo.IME_ACTION_SEARCH -> "search"
+                EditorInfo.IME_ACTION_GO -> "go"
+                EditorInfo.IME_ACTION_NEXT -> "next"
+                EditorInfo.IME_ACTION_DONE -> "done"
+                else -> "return"
+            }
         }
         keyboardView?.setReturnLabel(returnLabel)
         keyboardView?.setMode(targetMode)
@@ -497,24 +546,74 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         }
     }
 
+    /**
+     * Reliably distinguishes Gesture Navigation (mode 2) from 3-Button / 2-Button Navigation (mode 0 / 1)
+     * across stock Android, Samsung One UI, OnePlus OxygenOS, Xiaomi HyperOS/MIUI, Vivo, and Realme.
+     */
+    private fun isGestureNavigationMode(): Boolean {
+        try {
+            val resId = resources.getIdentifier("config_navBarInteractionMode", "integer", "android")
+            if (resId > 0) {
+                val mode = resources.getInteger(resId)
+                if (mode == 2) return true
+                if (mode == 0 || mode == 1) return false
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            val secureMode = Settings.Secure.getInt(contentResolver, "navigation_mode", -1)
+            if (secureMode == 2) return true
+            if (secureMode == 0 || secureMode == 1) return false
+        } catch (_: Throwable) {
+        }
+        val navPx = detectedBottomInsetPx
+        if (navPx >= dp(36f)) return false
+        if (detectedMandatoryBottomPx > navPx + dp(6f)) return true
+        return navPx in 1..dp(30f)
+    }
+
     private fun computeBottomSpacerPx(): Int {
-        val baseCushion = dp(3f) // clean subtle resting cushion above nav bar / gesture pill
         val extraUserOffset = dp(settings.bottomOffsetDp)
+        val isGesture = isGestureNavigationMode()
         val navPx = detectedBottomInsetPx.coerceAtMost(dp(56f))
         val root = rootContainer
-        val overlapPx = if (navPx > 0 && root != null && root.height > 0 && root.isAttachedToWindow) {
-            val loc = IntArray(2)
-            root.getLocationOnScreen(loc)
-            val settledBottom = (loc[1] + root.height) - root.translationY.toInt()
-            val screenH = getRealScreenHeightPx()
-            val alreadyClearedBySystem = (screenH - settledBottom).coerceAtLeast(0)
-            (navPx - alreadyClearedBySystem).coerceAtLeast(0)
-        } else {
-            // Never blindly add navigation_bar_height: on Samsung, OnePlus & budget phones
-            // the IME window is already positioned ABOVE the system navigation bar!
-            0
+
+        if (root == null || root.height <= 0 || !root.isAttachedToWindow) {
+            // Safe first-open / first-install default before screen coordinates exist:
+            // Gesture Nav gets comfortable initial thumb lift instead of hugging the bottom glass edge;
+            // 3-Button Nav starts tight so it never flashes an oversized slab.
+            val initialLift = if (isGesture) dp(18f) else dp(4f)
+            return initialLift + extraUserOffset
         }
-        return overlapPx + baseCushion + extraUserOffset
+
+        val loc = IntArray(2)
+        root.getLocationOnScreen(loc)
+        val settledBottom = (loc[1] + root.height) - root.translationY.toInt()
+        val screenH = getRealScreenHeightPx()
+        val alreadyClearedBySystem = (screenH - settledBottom).coerceAtLeast(0)
+
+        val autoLiftPx = if (isGesture) {
+            if (alreadyClearedBySystem >= dp(26f)) {
+                // OEM phone already places a gesture pill + switcher bar below the IME window (e.g. OnePlus)
+                dp(4f)
+            } else {
+                // Flush-to-bottom Gesture Nav (first-install issue): keep ergonomic ~32dp total clearance from bottom glass
+                val desiredTotalClearance = dp(32f)
+                val neededAboveCleared = (desiredTotalClearance - alreadyClearedBySystem).coerceAtLeast(dp(10f))
+                val realOverlap = (navPx - alreadyClearedBySystem).coerceAtLeast(0)
+                maxOf(neededAboveCleared, realOverlap + dp(10f))
+            }
+        } else {
+            // 3-Button / 2-Button Navigation:
+            if (alreadyClearedBySystem >= dp(24f)) {
+                // System already positioned the IME cleanly above the 3-button bar (e.g. Samsung)
+                dp(4f)
+            } else {
+                // Edge-to-edge IME draws behind the 3-button bar — clear exact bar height + subtle cushion
+                (navPx - alreadyClearedBySystem).coerceAtLeast(0) + dp(4f)
+            }
+        }
+        return autoLiftPx + extraUserOffset
     }
 
     private fun updateBottomSpacer() {
@@ -1119,8 +1218,8 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         lastAutoOriginal = null
         lastAutoCorrected = null
 
-        if (settings.enterInsertsNewLine && !isNumericField && !isEmailField) {
-            // Smooth newline everywhere (WhatsApp, chat apps, notes) — never hides keyboard!
+        if (shouldEnterInsertNewLine) {
+            // Smooth newline in chat, AI prompt, notes, and multi-line fields — never hides keyboard!
             ic.commitText("\n", 1)
             applyAutoCapIfNeeded()
             updateSuggestions()
@@ -1131,8 +1230,16 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
             EditorInfo.IME_ACTION_SEND,
             EditorInfo.IME_ACTION_SEARCH,
             EditorInfo.IME_ACTION_GO,
-            EditorInfo.IME_ACTION_NEXT,
             EditorInfo.IME_ACTION_DONE -> {
+                if (!ic.performEditorAction(currentActionId)) {
+                    ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                    ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                }
+                requestHideSelf(0)
+                return
+            }
+            EditorInfo.IME_ACTION_NEXT,
+            EditorInfo.IME_ACTION_PREVIOUS -> {
                 if (!ic.performEditorAction(currentActionId)) {
                     ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
                     ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
@@ -1397,4 +1504,40 @@ class AureliaInputMethodService : InputMethodService(), AureliaKeyboardView.List
         tactile.release()
         super.onDestroy()
     }
+
+    companion object {
+        private val CHAT_PROMPT_NOTES_PACKAGES: Set<String> = hashSetOf(
+            "com.whatsapp",
+            "com.whatsapp.w4b",
+            "org.telegram.messenger",
+            "org.telegram.messenger.web",
+            "org.telegram.plus",
+            "com.radolyn.ayugram",
+            "org.thoughtcrime.securesms",
+            "com.snapchat.android",
+            "com.discord",
+            "com.Slack",
+            "com.microsoft.teams",
+            "com.facebook.orca",
+            "com.google.android.apps.messaging",
+            "com.samsung.android.messaging",
+            "com.google.android.gm",
+            "com.microsoft.office.outlook",
+            "com.openai.chatgpt",
+            "com.google.android.apps.bard",
+            "com.anthropic.claude",
+            "ai.perplexity.app.android",
+            "com.microsoft.copilot",
+            "com.deepseek.chat",
+            "ai.x.grok",
+            "com.quora.poe",
+            "com.google.android.keep",
+            "com.samsung.android.app.notes",
+            "notion.id",
+            "md.obsidian",
+            "com.microsoft.office.onenote",
+            "com.evernote"
+        )
+    }
 }
+

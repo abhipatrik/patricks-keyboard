@@ -195,19 +195,26 @@ object KeyboardLayouts {
             else -> Unit
         }
 
-        // Bottom row arranged to match reference image: [123] [emoji] [space] [return]
+        // Bottom row:
+        // - On ALPHA: [123] [comma?] [emoji?] [space] [period?] [return]
+        // - On SYMBOLS / SYMBOLS_EXT: [ABC] [numpad] [comma?] [emoji?] [space] [period?] [return]
         // Always sums to exact 10.0f for seamless edge-to-edge alignment
+        val isSymbolsScreen = mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.SYMBOLS_EXT
         val modeId = if (mode == KeyboardMode.ALPHA) "mode_sym" else "mode_alpha"
         val modeLabel = if (mode == KeyboardMode.ALPHA) "123" else "ABC"
         val leftWeight = 1.28f
+        val numpadW = if (isSymbolsScreen) 1.05f else 0f
         val rightWeight = 1.48f
         val commaW = if (commaVisible) 0.85f else 0f
         val emojiW = if (emojiVisible) 1.28f else 0f
         val periodW = if (periodVisible) 0.85f else 0f
-        val spaceW = (10.0f - leftWeight - rightWeight - commaW - emojiW - periodW).coerceAtLeast(3.5f)
+        val spaceW = (10.0f - leftWeight - numpadW - rightWeight - commaW - emojiW - periodW).coerceAtLeast(2.8f)
 
         val bottom = mutableListOf<KeyModel>()
         bottom.add(KeyModel(id = modeId, label = modeLabel, kind = KeyKind.MODE_SWITCH, weight = leftWeight, isModifier = true))
+        if (isSymbolsScreen) {
+            bottom.add(KeyModel(id = "mode_numpad", label = "numpad", kind = KeyKind.MODE_SWITCH, weight = numpadW, isModifier = true))
+        }
         if (commaVisible) {
             bottom.add(KeyModel(id = "comma", label = ",", output = ",", kind = KeyKind.SYMBOL, weight = commaW, isModifier = true))
         }

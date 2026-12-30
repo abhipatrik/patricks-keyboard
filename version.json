@@ -1,6 +1,6 @@
 {
-  "versionCode": 37,
-  "versionName": "1.1.9",
-  "apkUrl": "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v1.1.9/PatricksKeyboard.apk",
-  "changelog": "• Fixed double-counted bottom gap above 3-button and gesture navigation bars using real screen-overlap detection\n• Removed blind navigation bar fallback that added ~48dp extra empty space on Samsung, OnePlus & budget phones\n• Added smart screen-height scaling so shorter phones keep crisp compact proportions while tall phones stay unchanged"
+  "versionCode": 38,
+  "versionName": "1.2.0",
+  "apkUrl": "https://raw.githubusercontent.com/abhipatrik/patricks-keyboard/v1.2.0/PatricksKeyboard.apk",
+  "changelog": "• Intelligent Enter key: inserts new line in chats, AI prompts, notes & multi-line apps (never hides keyboard), while video, payment, search & form apps execute Search / Done / Send / Go with matching icons and auto-hide keyboard\n• Added a dedicated 3×3 Number Keypad switcher button on the special characters screen (tap to open clean Number Pad, tap ABC to return)\n• Smart Gesture vs 3-Button navigation detection: gives Gesture Nav phones comfortable thumb lift even on first install while keeping 3-Button & OEM chin bars tight with zero extra slab"
 }
